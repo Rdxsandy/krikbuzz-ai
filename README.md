@@ -45,6 +45,22 @@ npm run dev
 
 Open [http://localhost:5173](http://localhost:5173). The simulator emits a delivery every three seconds by default. Set `SIMULATOR_ENABLED=false` in `.env` to stop automatic deliveries.
 
+## API quick reference
+
+| Endpoint | Purpose |
+| --- | --- |
+| `GET /api/health` | Check that the API is running |
+| `GET /api/matches` | List matches and their current scorecards |
+| `GET /api/matches/demo/balls?since=0` | Read deliveries after a sequence number |
+| `POST /api/auth/signup` | Register a fan |
+| `POST /api/auth/login` | Get a bearer token |
+| `POST /api/matches/demo/predictions` | Submit an authenticated over prediction |
+| `GET /api/matches/demo/leaderboard` | Read the current cycle's standings |
+| `GET /api/matches/demo/chat` | Read recent chat messages |
+| `POST /api/matches/demo/ask` | Ask a question about the current innings |
+
+Connect to `ws://localhost:8000/ws?matchId=demo&since=0` for live events and replay. Prediction over numbers start at zero, so `over: 0` means the first over.
+
 ## Verification
 
 Run the unit and API tests from `backend/`. The test configuration uses an isolated in-memory SQLite database.
