@@ -1,0 +1,47 @@
+from pathlib import Path
+from secrets import token_hex
+
+from pydantic import model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=ROOT / ".env", extra="ignore")
+
+    app_env: str = "development"
+    instance_id: str = "api-node-1"
+    database_url: str = "sqlite+aiosqlite:///./krikbuzz.db"
+    redis_url: str = ""
+    jwt_secret_key: str = ""
+    jwt_expire_minutes: int = 1440
+    admin_seed_email: str = ""
+    admin_seed_password: str = ""
+    demo_match_id: str = "demo"
+    simulator_enabled: bool = True
+    simulator_interval_seconds: float = 3.0
+    cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
+    llm_provider: str = "none"
+    gemini_api_key: str = ""
+    gemini_model: str = "gemini-2.5-flash"
+    groq_api_key: str = ""
+    groq_model: str = "llama-3.3-70b-versatile"
+    ai_timeout_seconds: float = 8.0
+
+    @model_validator(mode="after")
+    def validate_settings(self):
+        if self.app_env != "development" and (
+            len(self.jwt_secret_key) < 32 or self.jwt_secret_key.startswith("replace-")
+        ):
+            raise ValueError("Set a strong JWT_SECRET_KEY outside development")
+        if not self.jwt_secret_key or self.jwt_secret_key.startswith("replace-"):
+            self.jwt_secret_key = token_hex(32)
+        if bool(self.admin_seed_email) != bool(self.admin_seed_password):
+            raise ValueError("Set both admin seed credentials or neither")
+        if self.simulator_interval_seconds <= 0:
+            raise ValueError("Simulator interval must be positive")
+        return self
+
+
+settings = Settings()

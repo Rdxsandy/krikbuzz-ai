@@ -1,0 +1,57 @@
+import pytest
+from fastapi.testclient import TestClient
+
+from app.main import app
+
+
+@pytest.fixture
+def client():
+    with TestClient(app) as client:
+        yield client
+
+
+def bearer(token):
+    return {"Authorization": "Bearer " + token}
+
+
+def test_match_contract(client):
+    assert client.get("/api/health").json() == {"status": "ok"}
+    assert client.get("/api/matches").json()["matches"][0]["id"] == "demo"
+    signup = {"email": "fan@example.com", "password": "fan-password", "name": "Fan", "role": "admin"}
+    response = client.post("/api/auth/signup", json=signup)
+    assert response.status_code == 201
+    assert response.json()["user"]["role"] == "fan"
+    fan = bearer(response.json()["token"])
+    assert client.post("/api/auth/signup", json=signup).status_code == 409
+    assert client.post("/api/auth/login", json={"email": signup["email"], "password": "wrong"}).status_code == 401
+    assert client.post("/api/auth/login", json={"email": signup["email"], "password": signup["password"]}).status_code == 200
+    assert client.post("/api/matches/demo/simulate", headers=fan).status_code == 403
+    admin = client.post("/api/auth/login", json={
+        "email": "admin@example.com", "password": "test-admin-password",
+    }).json()["token"]
+    admin = bearer(admin)
+
+    prediction = {"innings": 1, "over": 0, "bucket": "6-10"}
+    assert client.post("/api/matches/demo/predictions", headers=fan, json=prediction).status_code == 201
+    assert client.post("/api/matches/demo/predictions", headers=fan, json=prediction).status_code == 409
+    assert client.post("/api/matches/demo/predictions", headers=fan,
+                       json={**prediction, "bucket": "invalid"}).status_code == 422
+    first = client.post("/api/matches/demo/simulate", headers=admin, json={"runs_batter": 1})
+    assert first.status_code == 201
+    assert first.json()["seq"] == 1
+    assert client.post("/api/matches/demo/predictions", headers=fan,
+                       json=prediction).status_code == 409
+    with client.websocket_connect("/ws?matchId=demo&since=0") as socket:
+        assert socket.receive_json()["seq"] == 1
+    for _ in range(5):
+        assert client.post("/api/matches/demo/simulate", headers=admin,
+                           json={"runs_batter": 1}).status_code == 201
+    assert [b["seq"] for b in client.get("/api/matches/demo/balls?since=3").json()["balls"]] == [4, 5, 6]
+    assert client.get("/api/matches/demo/leaderboard").json()["leaderboard"][0]["points"] == 10
+    assert client.post("/api/matches/demo/ask", json={"question": "Current score?"}).json()["answer"].startswith("The score is 6/0")
+    assert client.post("/api/matches/demo/ask", json={"question": "What is the weather?"}).json()["answer"] == "I cannot answer that from the current match data."
+    assert client.post("/api/matches/demo/chat", headers=fan, json={"text": "shit"}).status_code == 422
+    for _ in range(4):
+        assert client.post("/api/matches/demo/chat", headers=fan, json={"text": "Great shot!"}).status_code == 201
+    assert client.post("/api/matches/demo/chat", headers=fan, json={"text": "One more"}).status_code == 429
+    assert len(client.get("/api/matches/demo/chat").json()["messages"]) == 4

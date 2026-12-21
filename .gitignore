@@ -26,6 +26,9 @@ __pycache__/
 # Logs and local tooling
 *.log
 *.tsbuildinfo
+*.db
+*.db-shm
+*.db-wal
 .idea/
 .vscode/
 .DS_Store
