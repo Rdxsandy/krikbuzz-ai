@@ -1,0 +1,58 @@
+# Architecture
+
+## System
+
+~~~text
+React match center
+  | HTTP: auth, match data, predictions, chat, questions
+  | WebSocket: ordered deliveries and fan events
+  v
+FastAPI instance(s)
+  |                     |
+  | SQLAlchemy async    | Redis Pub/Sub and shared rate limits
+  v                     v
+SQLite locally          Redis when configured
+PostgreSQL for multiple instances
+~~~
+
+The API owns authentication, scoring, prediction locks and moderation. The browser renders server-provided scores and keeps the last received sequence for reconnects. The default configuration runs one API process with SQLite and an in-process event bus.
+
+## Deliveries and scoring
+
+The simulator or an admin submits a delivery. The service locks the match row in PostgreSQL, allocates the next sequence, inserts the delivery, computes a scorecard and settles any completed over in the same transaction. A process-local lock serializes match writes in SQLite. A unique constraint on match and sequence protects the delivery log.
+
+Wides and no-balls add extras without advancing the legal-ball count. Byes and leg-byes advance the count. The scorecard tracks batting and bowling figures separately. Each delivery stores its scorecard snapshot so replay shows the score at that point.
+
+The demo starts a new cycle after the second innings. Sequence numbers continue increasing across cycles. Predictions and summaries include the cycle so earlier rounds remain distinct. The simulator is illustrative and does not model every cricket law or strike rotation.
+
+## Reconnect and replay
+
+1. Register a bounded event queue before reading the delivery log.
+2. Read balls with \`seq > since\` in ascending order and send their stored snapshots.
+3. Consume queued events. Discard duplicate balls and fetch missing sequences if events arrive out of order.
+4. Send live events to each socket independently. A slow socket can time out without blocking other sockets.
+5. Poll the durable log after an idle interval to recover from missed Pub/Sub messages. Close an overflowing socket so it can reconnect and replay.
+
+The client deduplicates by sequence, reconnects with exponential backoff and saves recent deliveries locally. Chat history, leaderboard and summaries are refreshed on reconnect. Pub/Sub itself does not retain non-ball events.
+
+## Predictions and chat
+
+Prediction submission and delivery ingestion share the match lock. An over locks as soon as its first delivery is recorded, including a wide. The unique key covers user, match, cycle, innings and over. At the end of an over or innings, the service awards 10 points for an exact bucket, 3 for an adjacent bucket and 0 otherwise.
+
+Chat requires a valid user. A sliding window allows five attempts per ten seconds. Redis uses an atomic script for shared limits. A local blocklist runs before optional provider moderation. Rejected messages are not stored or broadcast.
+
+## Grounded assistance
+
+The fact sheet is computed from stored deliveries. Ask the Match recognizes a limited set of questions and returns values directly from that fact sheet. Other questions receive a refusal. It never asks an LLM to calculate statistics.
+
+Commentary and innings highlights run in background tasks after the delivery is committed and published. When configured, a provider selects from verified wording. Invalid responses or provider failures use deterministic fallbacks. Background jobs are in-process and can be lost during a restart.
+
+## Scaling and limits
+
+With PostgreSQL and Redis, API instances share the log and fan-out channel. A renewable Redis lease selects a simulator leader. The match row lock and unique sequence constraint protect concurrent writes. Each process handles its own socket queues.
+
+At 100,000 connected fans, socket memory, file descriptors and reconnect traffic need capacity planning. Scale API instances behind a load balancer and measure per-connection resource use. A shared replay cache or Redis Stream can reduce database load during reconnect storms. This implementation reads replay from SQL and polls per socket during idle periods, so those paths need optimization and load testing before that scale. Durable background jobs and a transactional outbox would improve recovery from process or broker failures.
+
+## Deployment checks
+
+Use a strong shared JWT secret, TLS, restricted CORS and managed database credentials. Run Alembic migrations before starting PostgreSQL-backed instances. Verify the contract suite, the 50-client replay benchmark and cross-instance delivery in the target environment. The local benchmark has not yet been run.
