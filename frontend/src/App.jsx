@@ -1,10 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react'
 import {
-  Activity, BarChart3, Check, ChevronRight, CircleHelp, Crosshair,
+  Activity, BarChart3, Check, ChevronRight, CircleHelp, Crosshair, Layers,
   LogIn, LogOut, MessageCircle, Radio, Send, Sparkles, Target, Trophy, Wifi, X,
 } from 'lucide-react'
 import { request, readStorage, writeStorage } from './api'
 import { useMatchWebSocket } from './hooks/useMatchWebSocket'
+import Overs from './components/Overs'
 
 const MATCH = import.meta.env.VITE_DEMO_MATCH_ID || 'demo'
 const BASE = '/matches/' + MATCH
@@ -313,7 +314,7 @@ export default function App() {
       <Hero match={match} status={status}/>
       {error && <p className="offline-banner" role="status">{error} Showing saved data when available.</p>}
       <nav className="tabs" aria-label="Match views">
-        {[['Live feed', Radio], ['Scorecard', BarChart3], ['Leaderboard', Trophy]].map(([name, Icon]) =>
+        {[['Live feed', Radio], ['Scorecard', BarChart3], ['Overs', Layers], ['Leaderboard', Trophy]].map(([name, Icon]) =>
           <button key={name} className={tab === name ? 'active' : ''} aria-current={tab === name ? 'page' : undefined}
             onClick={() => setTab(name)}><Icon size={17}/>{name}</button>)}
       </nav>
@@ -321,6 +322,7 @@ export default function App() {
         <div className="main-column">
           {tab === 'Live feed' && <Feed balls={balls} status={status}/>}
           {tab === 'Scorecard' && <Scorecard card={match?.scorecard}/>}
+          {tab === 'Overs' && <Overs key={match?.cycle || 'loading'} match={match} status={status}/>}
           {tab === 'Leaderboard' && <Leaderboard board={board}/>}
           {summaries.filter(s => s.cycle === match?.cycle).map(s => <section className="card summary" key={s.innings}>
             <div className="eyebrow">INNINGS {s.innings}</div><h2>Innings highlights</h2>

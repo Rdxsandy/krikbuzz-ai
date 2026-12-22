@@ -62,3 +62,19 @@ def test_match_contract(client):
         assert client.post("/api/matches/demo/chat", headers=fan, json={"text": "Great shot!"}).status_code == 201
     assert client.post("/api/matches/demo/chat", headers=fan, json={"text": "One more"}).status_code == 429
     assert len(client.get("/api/matches/demo/chat").json()["messages"]) == 4
+
+    for delivery in ({"runs_extras": 1, "extra_type": "wide"},
+                     {"runs_batter": 4, "runs_extras": 1, "extra_type": "noball"},
+                     {"is_wicket": True, "wicket_type": "caught"}):
+        assert client.post("/api/matches/demo/simulate", headers=admin, json=delivery).status_code == 201
+    overs = client.get("/api/matches/demo/overs?cycle=1&innings=1").json()
+    assert [o["over"] for o in overs["overs"]] == [1, 0]
+    current, completed = overs["overs"]
+    assert (current["runs"], current["wickets"], current["extras"], current["legal_balls"]) == (6, 1, 2, 1)
+    assert current["status"] == "in_progress"
+    assert [b["is_legal"] for b in current["deliveries"]] == [False, False, True]
+    assert completed["status"] == "complete"
+    assert completed["runs"] == 6
+    assert client.get("/api/matches/demo/overs?innings=2").json()["overs"] == []
+    assert client.get("/api/matches/demo/overs?cycle=2").status_code == 404
+    assert client.get("/api/matches/demo/overs?innings=3").status_code == 422

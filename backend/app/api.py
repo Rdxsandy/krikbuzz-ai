@@ -18,6 +18,7 @@ from app.services.lifecycle import prediction_status
 from app.services.matches import (
     begin_next_cycle, current_card, get_match, ingest, match_frame, match_locks, replay,
 )
+from app.services.overs import over_history
 from app.services.predictions import leaderboard
 from app.services.ws_manager import stream_match
 
@@ -102,6 +103,19 @@ async def cycles(match_id: str, limit: int = Query(10, ge=1, le=100),
                  db: AsyncSession = Depends(get_db)):
     match = await get_match(db, match_id)
     return {"match_id": match_id, "cycles": await cycle_history(db, match, limit)}
+
+
+@router.get("/matches/{match_id}/overs")
+async def overs(match_id: str, cycle: int | None = Query(None, ge=1),
+                innings: int | None = Query(None, ge=1, le=2),
+                db: AsyncSession = Depends(get_db)):
+    match = await get_match(db, match_id)
+    cycle = cycle or match.cycle
+    innings = innings or match.current_innings
+    if cycle > match.cycle:
+        raise HTTPException(404, "Cycle not found")
+    return {"match_id": match_id, "cycle": cycle, "innings": innings,
+            "overs": await over_history(db, match, cycle, innings)}
 
 
 @router.post("/matches/{match_id}/simulate", status_code=201)

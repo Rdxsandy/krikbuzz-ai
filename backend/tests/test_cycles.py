@@ -13,6 +13,7 @@ from app.services.cycle_history import cycle_history
 from app.services.events import bus
 from app.services.lifecycle import prediction_status
 from app.services.matches import begin_next_cycle, current_card, ingest, replay
+from app.services.overs import over_history
 
 
 @asynccontextmanager
@@ -96,6 +97,13 @@ async def test_full_cycle_preserves_sequence_and_scores(events):
         history = await cycle_history(db, match, 10)
         assert [h["cycle"] for h in history] == [2, 1]
         assert history[1]["result"]["winner"] == "India"
+        previous_overs = await over_history(db, match, 1, 1)
+        assert [(o["over"], o["runs"], o["status"]) for o in previous_overs] == [
+            (1, 6, "complete"), (0, 6, "complete"),
+        ]
+        current_overs = await over_history(db, match, 2, 1)
+        assert current_overs[0]["legal_balls"] == 0
+        assert current_overs[0]["status"] == "in_progress"
 
 
 @pytest.mark.asyncio
@@ -123,6 +131,8 @@ async def test_all_out_and_early_chase_void_unfinished_overs(events):
         assert (await cycle_history(db, match, 1))[0]["result"] == {
             "winner": "Australia", "margin": "10 wickets",
         }
+        assert (await over_history(db, match, 1, 1))[0]["status"] == "ended"
+        assert (await over_history(db, match, 1, 2))[0]["status"] == "ended"
         assert [e["reason"] for e in published if e["type"] == "match_state"] == [
             "all_out", "target_reached",
         ]
