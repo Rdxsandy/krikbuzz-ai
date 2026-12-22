@@ -1,5 +1,4 @@
 import asyncio
-import random
 from collections import defaultdict
 
 from fastapi import HTTPException
@@ -9,7 +8,8 @@ from app.config import settings
 from app.models import Ball, Match, Prediction, timestamp
 from app.schemas import Delivery
 from app.services.events import bus
-from app.services.lifecycle import advance_match, start_next_cycle
+from app.services.lifecycle import advance_match, innings_end_reason, start_next_cycle
+from app.services.playing_xi import batting_ends, bowling_options, prepare_delivery
 from app.services.predictions import leaderboard, settle_over
 from app.services.scorecard import scorecard
 
@@ -39,7 +39,19 @@ async def current_card(db, match):
     if match.current_innings == 2:
         first = await innings_balls(db, match.id, match.cycle, 1)
         target = sum(b.runs_batter + b.runs_extras for b in first) + 1
-    return scorecard(balls, innings=match.current_innings, cycle=match.cycle, target=target)
+    card = scorecard(balls, innings=match.current_innings, cycle=match.cycle, target=target)
+    return add_next_players(card, balls, match) if match.status == "live" else card
+
+
+def add_next_players(card, balls, match):
+    if match.id != settings.demo_match_id or innings_end_reason(card, match.format_overs):
+        return card
+    ends = batting_ends(balls, card["innings"])
+    options = bowling_options(balls, card["innings"], match.format_overs)
+    card["next_batter"] = ends.striker
+    card["next_non_striker"] = ends.non_striker
+    card["next_bowler"] = options[0] if options else None
+    return card
 
 
 def ball_frame(ball):
@@ -72,30 +84,6 @@ async def replay(db, match_id, since):
     return [ball_frame(b) for b in rows]
 
 
-def simulated_delivery(balls, innings):
-    names = (["R. Sharma", "S. Gill", "V. Kohli", "S. Yadav", "H. Pandya", "R. Jadeja",
-              "R. Pant", "A. Patel", "J. Bumrah", "K. Yadav", "M. Siraj"] if innings == 1 else
-             ["T. Head", "D. Warner", "M. Marsh", "G. Maxwell", "S. Smith", "M. Stoinis",
-              "A. Carey", "P. Cummins", "M. Starc", "A. Zampa", "J. Hazlewood"])
-    bowlers = ["M. Starc", "P. Cummins", "A. Zampa", "J. Hazlewood"] if innings == 1 else [
-        "J. Bumrah", "M. Siraj", "K. Yadav", "R. Jadeja"]
-    outs = {b.player_out or b.batter for b in balls if b.is_wicket}
-    available = [name for name in names if name not in outs]
-    legal = sum(b.is_legal for b in balls)
-    batter = available[(legal // 6) % 2] if len(available) > 1 else available[0]
-    other = next((name for name in available if name != batter), "Non-striker")
-    outcome = random.choices(["dot", "one", "two", "four", "six", "extra", "wicket"],
-                             weights=[30, 30, 10, 12, 6, 6, 6])[0]
-    values = {"batter": batter, "non_striker": other, "bowler": bowlers[(legal // 6) % len(bowlers)]}
-    if outcome == "extra":
-        values.update(runs_extras=1, extra_type=random.choice(["wide", "noball"]))
-    elif outcome == "wicket":
-        values.update(is_wicket=True, wicket_type="caught", player_out=batter)
-    else:
-        values["runs_batter"] = {"dot": 0, "one": 1, "two": 2, "four": 4, "six": 6}[outcome]
-    return Delivery(**values)
-
-
 async def begin_next_cycle(db, match_id):
     async with match_locks[match_id]:
         match = await get_match(db, match_id, lock=True)
@@ -117,7 +105,11 @@ async def ingest(db, match_id, delivery=None):
         innings, cycle = match.current_innings, match.cycle
         balls = await innings_balls(db, match_id, cycle, innings)
         legal = sum(b.is_legal for b in balls)
-        delivery = delivery or simulated_delivery(balls, innings)
+        if match.id == settings.demo_match_id or delivery is None:
+            try:
+                delivery = prepare_delivery(balls, innings, match.format_overs, delivery)
+            except ValueError as exc:
+                raise HTTPException(422, str(exc)) from exc
         target = None
         if innings == 2:
             first = await innings_balls(db, match_id, cycle, 1)
@@ -128,7 +120,9 @@ async def ingest(db, match_id, delivery=None):
                     is_legal=delivery.is_legal, scorecard={}, **delivery.model_dump())
         db.add(ball)
         await db.flush()
-        card = scorecard([*balls, ball], innings=innings, cycle=cycle, target=target)
+        all_balls = [*balls, ball]
+        card = scorecard(all_balls, innings=innings, cycle=cycle, target=target)
+        card = add_next_players(card, all_balls, match)
         ball.scorecard = card
         over_done = ball.is_legal and ball.ball_in_over == 6
         phase, reason = advance_match(match, card)

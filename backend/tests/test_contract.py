@@ -42,6 +42,10 @@ def test_match_contract(client):
     first = client.post("/api/matches/demo/simulate", headers=admin, json={"runs_batter": 1})
     assert first.status_code == 201
     assert first.json()["seq"] == 1
+    assert first.json()["batter"] == "R. Sharma"
+    assert first.json()["scorecard"]["next_batter"] == "S. Gill"
+    assert client.post("/api/matches/demo/simulate", headers=admin,
+                       json={"batter": "R. Sharma"}).status_code == 422
     assert client.post("/api/matches/demo/predictions", headers=fan,
                        json=prediction).status_code == 409
     with client.websocket_connect("/ws?matchId=demo&since=0") as socket:

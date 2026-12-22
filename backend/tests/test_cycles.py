@@ -107,7 +107,7 @@ async def test_all_out_and_early_chase_void_unfinished_overs(events):
                                 over_num=1, bucket="0-5")
         db.add(prediction)
         await db.commit()
-        wicket = Delivery(is_wicket=True, wicket_type="caught", player_out="Batter")
+        wicket = Delivery(is_wicket=True, wicket_type="caught")
         for _ in range(10):
             await ingest(db, "demo", wicket)
         match = await db.get(Match, "demo")

@@ -23,7 +23,11 @@ The simulator or an admin submits a delivery. The service locks the match row in
 
 Wides and no-balls add extras without advancing the legal-ball count. Byes and leg-byes advance the count. The scorecard tracks batting and bowling figures separately. Each delivery stores its scorecard snapshot so replay shows the score at that point.
 
-The demo completes the second innings before starting a new cycle on the next simulator tick. The new cycle opens with a 0/0 score and no deliveries, allowing first-over predictions before bowling resumes. Sequence numbers continue increasing across cycles. Predictions and summaries include the cycle so earlier rounds remain distinct. The cycles endpoint reconstructs results from stored scorecard snapshots. The simulator is illustrative and does not model every cricket law or strike rotation.
+The demo completes the second innings before starting a new cycle on the next simulator tick. The new cycle opens with a 0/0 score and no deliveries, allowing first-over predictions before bowling resumes. Sequence numbers continue increasing across cycles. Predictions and summaries include the cycle so earlier rounds remain distinct. The cycles endpoint reconstructs results from stored scorecard snapshots.
+
+The simulator tracks both batting ends, dismissals and the next player in the batting order. Runs taken rotate the strike, and a completed over swaps the ends. The automatic wide or no-ball penalty does not rotate the strike. A run-out can dismiss either batter. Bowlers stay assigned throughout an over and cannot bowl consecutive overs or exceed their legal-ball quota. Five primary bowlers share the T20 overs, with backups available for manual injections and older logs.
+
+Admin deliveries can omit player names to use the current lineup. Supplied names must match the batting ends and an eligible bowler. Existing deliveries are preserved, and the simulator adopts their recorded pairs where possible. Older cycles are not recalculated.
 
 ## Reconnect and replay
 

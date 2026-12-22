@@ -81,6 +81,10 @@ function Hero({ match, status }) {
         <span><Crosshair size={16}/> Innings <b>{innings}</b></span>
         <span className="connection"><Wifi size={16}/> {label}</span>
       </div>
+      {card?.next_batter && <div className="players-strip">
+        <span>At the crease <b>{card.next_batter}* · {card.next_non_striker}</b></span>
+        {card.next_bowler && <span>Bowling <b>{card.next_bowler}</b></span>}
+      </div>}
     </div>
   </section>
 }
