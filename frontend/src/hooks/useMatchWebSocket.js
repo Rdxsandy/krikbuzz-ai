@@ -17,7 +17,7 @@ export function useMatchWebSocket(matchId, onEvent) {
     const key = 'krikbuzz:match:' + matchId
     const save = () => writeStorage(key, { match: matchRef.current, balls: ballsRef.current, seq: seq.current })
     const updateMatch = (value) => {
-      if (!matchRef.current || value.last_seq >= matchRef.current.last_seq) {
+      if (!matchRef.current || (value.last_seq >= matchRef.current.last_seq && value.cycle >= matchRef.current.cycle)) {
         matchRef.current = value
         setMatch(value)
       }
@@ -75,6 +75,9 @@ export function useMatchWebSocket(matchId, onEvent) {
                 if (!stopped) { updateMatch(m); save() }
               }).catch(() => {})
             }
+            save()
+          } else if (msg.type === 'match_state') {
+            updateMatch(msg.match)
             save()
           } else if (msg.type === 'commentary_update') {
             ballsRef.current = ballsRef.current.map(b => b.seq === msg.seq ? { ...b, commentary: msg.commentary } : b)

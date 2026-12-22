@@ -9,6 +9,7 @@ from app.config import settings
 from app.models import Ball, Match, Prediction, timestamp
 from app.schemas import Delivery
 from app.services.events import bus
+from app.services.lifecycle import advance_match, start_next_cycle
 from app.services.predictions import leaderboard, settle_over
 from app.services.scorecard import scorecard
 
@@ -19,7 +20,7 @@ match_locks = defaultdict(asyncio.Lock)
 async def get_match(db, match_id, lock=False):
     query = select(Match).where(Match.id == match_id)
     if lock:
-        query = query.with_for_update()
+        query = query.with_for_update().execution_options(populate_existing=True)
     match = await db.scalar(query)
     if not match:
         raise HTTPException(404, "Match not found")
@@ -95,14 +96,22 @@ def simulated_delivery(balls, innings):
     return Delivery(**values)
 
 
+async def begin_next_cycle(db, match_id):
+    async with match_locks[match_id]:
+        match = await get_match(db, match_id, lock=True)
+        if match.id != settings.demo_match_id or match.status != "completed":
+            raise HTTPException(409, "Only a completed demo match can start a new cycle")
+        start_next_cycle(match)
+        state = match_frame(match, await current_card(db, match))
+        await db.commit()
+        await bus.publish(match_id, {"type": "match_state", "phase": "cycle_started",
+                                     "reason": None, "match": state})
+        return state
+
+
 async def ingest(db, match_id, delivery=None):
     async with match_locks[match_id]:
         match = await get_match(db, match_id, lock=True)
-        if match.status == "completed":
-            if match.id != settings.demo_match_id:
-                raise HTTPException(409, "Match completed")
-            match.cycle += 1
-            match.current_innings, match.current_over, match.status = 1, 0, "live"
         if match.status != "live":
             raise HTTPException(409, "Match is not live")
         innings, cycle = match.current_innings, match.cycle
@@ -121,26 +130,23 @@ async def ingest(db, match_id, delivery=None):
         await db.flush()
         card = scorecard([*balls, ball], innings=innings, cycle=cycle, target=target)
         ball.scorecard = card
-        match.current_over = card["legal_balls"] // 6
         over_done = ball.is_legal and ball.ball_in_over == 6
-        innings_done = (card["legal_balls"] >= match.format_overs * 6 or card["wickets"] >= 10
-                        or (target is not None and card["runs"] >= target))
-        if over_done or innings_done:
+        phase, reason = advance_match(match, card)
+        if over_done:
             await settle_over(db, match_id, cycle, innings, ball.over_num)
-        if innings_done:
-            if innings == 1:
-                match.current_innings, match.current_over = 2, 0
-            else:
-                match.status = "completed"
+        state = match_frame(match, await current_card(db, match)) if phase else None
         await db.commit()
         frame = ball_frame(ball)
         await bus.publish(match_id, frame)
-        if over_done or innings_done:
+        if phase:
+            await bus.publish(match_id, {"type": "match_state", "phase": phase,
+                                         "reason": reason, "match": state})
+        if over_done or phase:
             board = await leaderboard(db, match_id, cycle)
             await bus.publish(match_id, {"type": "leaderboard_update", "match_id": match_id,
                                          "over": ball.over_num, "leaderboard": board})
         from app.services.ai_service import spawn, write_commentary, write_summary
         spawn(write_commentary(match_id, ball.seq, frame))
-        if innings_done:
+        if phase:
             spawn(write_summary(match_id, cycle, innings))
         return frame

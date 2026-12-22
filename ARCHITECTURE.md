@@ -23,7 +23,7 @@ The simulator or an admin submits a delivery. The service locks the match row in
 
 Wides and no-balls add extras without advancing the legal-ball count. Byes and leg-byes advance the count. The scorecard tracks batting and bowling figures separately. Each delivery stores its scorecard snapshot so replay shows the score at that point.
 
-The demo starts a new cycle after the second innings. Sequence numbers continue increasing across cycles. Predictions and summaries include the cycle so earlier rounds remain distinct. The simulator is illustrative and does not model every cricket law or strike rotation.
+The demo completes the second innings before starting a new cycle on the next simulator tick. The new cycle opens with a 0/0 score and no deliveries, allowing first-over predictions before bowling resumes. Sequence numbers continue increasing across cycles. Predictions and summaries include the cycle so earlier rounds remain distinct. The cycles endpoint reconstructs results from stored scorecard snapshots. The simulator is illustrative and does not model every cricket law or strike rotation.
 
 ## Reconnect and replay
 
@@ -37,7 +37,7 @@ The client deduplicates by sequence, reconnects with exponential backoff and sav
 
 ## Predictions and chat
 
-Prediction submission and delivery ingestion share the match lock. An over locks as soon as its first delivery is recorded, including a wide. The unique key covers user, match, cycle, innings and over. At the end of an over or innings, the service awards 10 points for an exact bucket, 3 for an adjacent bucket and 0 otherwise.
+Prediction submission and delivery ingestion share the match lock. An over locks as soon as its first delivery is recorded, including a wide. The unique key covers user, match, cycle, innings and over. At the sixth legal delivery, the service awards 10 points for an exact bucket, 3 for an adjacent bucket and 0 otherwise. Predictions for unfinished or unplayed overs become void when the innings ends.
 
 Chat requires a valid user. A sliding window allows five attempts per ten seconds. Redis uses an atomic script for shared limits. A local blocklist runs before optional provider moderation. Rejected messages are not stored or broadcast.
 

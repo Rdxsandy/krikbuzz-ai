@@ -30,6 +30,9 @@ def test_match_contract(client):
         "email": "admin@example.com", "password": "test-admin-password",
     }).json()["token"]
     admin = bearer(admin)
+    assert client.get("/api/matches/demo/cycles").json()["cycles"][0]["status"] == "live"
+    assert client.post("/api/matches/demo/cycles/next", headers=fan).status_code == 403
+    assert client.post("/api/matches/demo/cycles/next", headers=admin).status_code == 409
 
     prediction = {"innings": 1, "over": 0, "bucket": "6-10"}
     assert client.post("/api/matches/demo/predictions", headers=fan, json=prediction).status_code == 201

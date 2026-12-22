@@ -13,8 +13,10 @@ from app.models import ChatMessage, InningsSummary, Match, Prediction, User, tim
 from app.schemas import AskInput, ChatInput, Delivery, Login, Predict, Signup
 from app.services.ai_service import fact_sheet, grounded_answer, moderate
 from app.services.events import bus
+from app.services.cycle_history import cycle_history
+from app.services.lifecycle import prediction_status
 from app.services.matches import (
-    current_card, get_match, ingest, match_frame, match_locks, replay,
+    begin_next_cycle, current_card, get_match, ingest, match_frame, match_locks, replay,
 )
 from app.services.predictions import leaderboard
 from app.services.ws_manager import stream_match
@@ -37,9 +39,10 @@ def chat_view(message):
             "text": message.text, "created_at": timestamp(message.created_at)}
 
 
-def prediction_view(p):
+def prediction_view(p, match=None):
     return {"id": p.id, "match_id": p.match_id, "cycle": p.cycle, "innings": p.innings,
-            "over": p.over_num, "bucket": p.bucket, "points_awarded": p.points_awarded}
+            "over": p.over_num, "bucket": p.bucket, "points_awarded": p.points_awarded,
+            "status": prediction_status(p, match) if match else "pending"}
 
 
 @router.get("/health")
@@ -94,10 +97,22 @@ async def balls(match_id: str, since: int = Query(0, ge=0), db: AsyncSession = D
     return {"balls": await replay(db, match_id, since)}
 
 
+@router.get("/matches/{match_id}/cycles")
+async def cycles(match_id: str, limit: int = Query(10, ge=1, le=100),
+                 db: AsyncSession = Depends(get_db)):
+    match = await get_match(db, match_id)
+    return {"match_id": match_id, "cycles": await cycle_history(db, match, limit)}
+
+
 @router.post("/matches/{match_id}/simulate", status_code=201)
 async def simulate(match_id: str, body: Delivery | None = None,
                    user=Depends(admin_user), db: AsyncSession = Depends(get_db)):
     return await ingest(db, match_id, body)
+
+
+@router.post("/matches/{match_id}/cycles/next")
+async def next_cycle(match_id: str, user=Depends(admin_user), db: AsyncSession = Depends(get_db)):
+    return await begin_next_cycle(db, match_id)
 
 
 @router.post("/matches/{match_id}/predictions", status_code=201)
@@ -126,12 +141,15 @@ async def predict(match_id: str, body: Predict, user=Depends(current_user),
 
 
 @router.get("/matches/{match_id}/predictions/me")
-async def my_predictions(match_id: str, user=Depends(current_user), db: AsyncSession = Depends(get_db)):
+async def my_predictions(match_id: str, cycle: int | None = Query(None, ge=1),
+                         user=Depends(current_user), db: AsyncSession = Depends(get_db)):
     match = await get_match(db, match_id)
+    if cycle is not None and cycle > match.cycle:
+        raise HTTPException(404, "Cycle not found")
     rows = (await db.scalars(select(Prediction).where(
-        Prediction.match_id == match_id, Prediction.cycle == match.cycle, Prediction.user_id == user.id,
+        Prediction.match_id == match_id, Prediction.cycle == (cycle or match.cycle), Prediction.user_id == user.id,
     ).order_by(Prediction.id.desc()))).all()
-    return {"predictions": [prediction_view(p) for p in rows]}
+    return {"predictions": [prediction_view(p, match) for p in rows]}
 
 
 @router.get("/matches/{match_id}/leaderboard")

@@ -52,6 +52,8 @@ Open [http://localhost:5173](http://localhost:5173). The simulator emits a deliv
 | `GET /api/health` | Check that the API is running |
 | `GET /api/matches` | List matches and their current scorecards |
 | `GET /api/matches/demo/balls?since=0` | Read deliveries after a sequence number |
+| `GET /api/matches/demo/cycles?limit=10` | Read recent cycle scorecards and results |
+| `POST /api/matches/demo/cycles/next` | Start a new cycle after completion, as an admin |
 | `POST /api/auth/signup` | Register a fan |
 | `POST /api/auth/login` | Get a bearer token |
 | `POST /api/matches/demo/predictions` | Submit an authenticated over prediction |

@@ -5,7 +5,7 @@ from uuid import uuid4
 from app.config import settings
 from app.database import Session
 from app.services.events import bus
-from app.services.matches import ingest
+from app.services.matches import begin_next_cycle, get_match, ingest
 
 log = logging.getLogger(__name__)
 OWNER = f"{settings.instance_id}:{uuid4().hex}"
@@ -27,12 +27,21 @@ async def leader():
     return bool(await bus.redis.eval(RENEW, 1, key, OWNER, ttl))
 
 
+async def tick_demo():
+    async with Session() as db:
+        match = await get_match(db, settings.demo_match_id)
+        if match.status == "completed":
+            # Leave the new cycle open before its first delivery.
+            await begin_next_cycle(db, settings.demo_match_id)
+        else:
+            await ingest(db, settings.demo_match_id)
+
+
 async def run_simulator():
     while True:
         try:
             if await leader():
-                async with Session() as db:
-                    await ingest(db, settings.demo_match_id)
+                await tick_demo()
         except asyncio.CancelledError:
             raise
         except Exception:
