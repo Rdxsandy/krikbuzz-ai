@@ -38,6 +38,9 @@ async def tick_demo():
 
 
 async def run_simulator():
+    loop = asyncio.get_running_loop()
+    interval = settings.simulator_interval_seconds
+    deadline = loop.time()
     while True:
         try:
             if await leader():
@@ -46,4 +49,9 @@ async def run_simulator():
             raise
         except Exception:
             log.exception("Simulator tick failed")
-        await asyncio.sleep(settings.simulator_interval_seconds)
+        deadline += interval
+        now = loop.time()
+        if deadline <= now:
+            # Skip missed slots so a slow tick never causes a burst of deliveries.
+            deadline += (int((now - deadline) // interval) + 1) * interval
+        await asyncio.sleep(max(0, deadline - loop.time()))
