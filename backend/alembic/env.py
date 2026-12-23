@@ -20,7 +20,9 @@ async def run():
     await engine.dispose()
 
 
-if context.is_offline_mode():
+if "connection" in context.config.attributes:
+    migrate(context.config.attributes["connection"])
+elif context.is_offline_mode():
     from app.database import database_url
 
     context.configure(url=database_url(), target_metadata=target_metadata, literal_binds=True)

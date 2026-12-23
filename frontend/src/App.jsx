@@ -229,7 +229,8 @@ function Ask() {
   }
   return <section className="card side-card">
     <PanelTitle icon={<Sparkles size={20}/>} eyebrow="VERIFIED MATCH DATA" title="Ask the match"/>
-    <div className="quick-asks">{['Top scorer?', 'Current run rate?'].map(q =>
+    <p className="panel-copy">Ask about the live innings or a saved demo cycle.</p>
+    <div className="quick-asks">{['Top scorer?', 'Current run rate?', 'Who won the previous cycle?', 'Highest scoring over?'].map(q =>
       <button key={q} disabled={busy} onClick={() => ask(q)}>{q}</button>)}</div>
     <form className="chat-form" onSubmit={e => { e.preventDefault(); ask(question) }}>
       <input aria-label="Ask about the match" placeholder="Ask a question…" value={question} maxLength={300}

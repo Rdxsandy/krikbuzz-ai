@@ -11,15 +11,15 @@ FastAPI instance(s)
   |                     |
   | SQLAlchemy async    | Redis Pub/Sub and shared rate limits
   v                     v
-SQLite locally          Redis when configured
-PostgreSQL for multiple instances
+MySQL locally           Redis when configured
+SQLite for tests        PostgreSQL via DATABASE_URL
 ~~~
 
-The API owns authentication, scoring, prediction locks and moderation. The browser renders server-provided scores and keeps the last received sequence for reconnects. The default configuration runs one API process with SQLite and an in-process event bus.
+The API owns authentication, scoring, prediction locks and moderation. The browser renders server-provided scores and keeps the last received sequence for reconnects. Local development uses MySQL with an in-process event bus. SQLite remains available for isolated tests and as a backup source.
 
 ## Deliveries and scoring
 
-The simulator or an admin submits a delivery. The service locks the match row in PostgreSQL, allocates the next sequence, inserts the delivery, computes a scorecard and settles any completed over in the same transaction. A process-local lock serializes match writes in SQLite. A unique constraint on match and sequence protects the delivery log.
+The simulator or an admin submits a delivery. The service locks the match row in MySQL or PostgreSQL, allocates the next sequence, inserts the delivery, computes a scorecard and settles any completed over in the same transaction. A process-local lock serializes match writes in SQLite. A unique constraint on match and sequence protects the delivery log.
 
 Wides and no-balls add extras without advancing the legal-ball count. Byes and leg-byes advance the count. The scorecard tracks batting and bowling figures separately. Each delivery stores its scorecard snapshot so replay shows the score at that point.
 
@@ -47,7 +47,7 @@ Chat requires a valid user. A sliding window allows five attempts per ten second
 
 ## Grounded assistance
 
-The fact sheet is computed from stored deliveries. Ask the Match recognizes a limited set of questions and returns values directly from that fact sheet. Other questions receive a refusal. It never asks an LLM to calculate statistics.
+Fact sheets are computed from stored deliveries. Ask the Match can send the question and current fact sheets to a configured provider for interpretation. The provider returns a validated intent and optional player, innings, over or cycle. The server reads historical deliveries for the requested match and renders the answer from computed statistics. It supports comparisons between two cycles or innings and the highest innings score across up to five completed cycles. Explicit cycle requests are checked against the returned plan. Missing history and unsupported questions receive a refusal. Provider failures fall back to a limited local question matcher. The provider never calculates statistics.
 
 Commentary and innings highlights run in background tasks after the delivery is committed and published. When configured, a provider selects from verified wording. Invalid responses or provider failures use deterministic fallbacks. Background jobs are in-process and can be lost during a restart.
 

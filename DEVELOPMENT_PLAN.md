@@ -1,12 +1,12 @@
 # Krikbuzz Live development plan
 
-The source is the 19-page *Krikbuzz Live — Scalable Architecture & Modular Code Guide*. Tasks follow its modules, with related pages grouped together. SQLite is the default for this local version. PostgreSQL and Redis are optional deployment paths.
+The source is the 19-page *Krikbuzz Live — Scalable Architecture & Modular Code Guide*. Tasks follow its modules, with related pages grouped together. Local development uses MySQL. SQLite is used for isolated tests. PostgreSQL and Redis are optional deployment paths.
 
 ## Tasks
 
 | Task | Guide pages | Deliverable | Verification after dependencies are installed |
 | --- | --- | --- | --- |
-| 1. Project foundation | 1–7 | Configuration, database models, local SQLite, dependency manifests | Start the API and confirm tables and the demo match exist |
+| 1. Project foundation | 1–7 | Configuration, database models, local MySQL, dependency manifests | Start the API and confirm tables and the demo match exist |
 | 2. Authentication | 8–9 | Signup, login, JWT and server-side roles | Check duplicate email, invalid credentials and admin access |
 | 3. Cricket engine and simulator | 10–12 | Legal-ball scoring, immutable sequence, demo simulator | Run scoring unit tests and inspect over rollover |
 | 4. Live delivery | 12–13 | WebSocket replay, buffering, local fan-out and optional Redis | Run the 50-client script and reconnect ten clients |

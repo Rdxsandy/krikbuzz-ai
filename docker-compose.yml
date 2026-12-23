@@ -27,6 +27,7 @@ services:
     command: ["alembic", "upgrade", "head"]
     environment: &api-env
       APP_ENV: development
+      DATABASE_BACKEND: url
       DATABASE_URL: postgresql+asyncpg://krikbuzz:krikbuzz_local@postgres:5432/krikbuzz
       REDIS_URL: redis://redis:6379/0
       JWT_SECRET_KEY: ${JWT_SECRET_KEY:-local-compose-secret-change-before-deployment}

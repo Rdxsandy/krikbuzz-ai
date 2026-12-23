@@ -11,7 +11,8 @@ from app.core.security import access_token, hash_password, verify_password
 from app.database import get_db
 from app.models import ChatMessage, InningsSummary, Match, Prediction, User, timestamp
 from app.schemas import AskInput, ChatInput, Delivery, Login, Predict, Signup
-from app.services.ai_service import fact_sheet, grounded_answer, moderate
+from app.services.ai_service import moderate
+from app.services.match_qa import answer_match
 from app.services.events import bus
 from app.services.cycle_history import cycle_history
 from app.services.lifecycle import prediction_status
@@ -204,8 +205,7 @@ async def chat_history(match_id: str, limit: int = Query(50, ge=1, le=100),
 @router.post("/matches/{match_id}/ask")
 async def ask(match_id: str, body: AskInput, db: AsyncSession = Depends(get_db)):
     match = await get_match(db, match_id)
-    card = await fact_sheet(db, match_id, match.cycle, match.current_innings)
-    return {"answer": grounded_answer(body.question, card)}
+    return {"answer": await answer_match(db, match, body.question)}
 
 
 @router.get("/matches/{match_id}/summaries")

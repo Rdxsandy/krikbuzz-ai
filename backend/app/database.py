@@ -1,5 +1,5 @@
 from sqlalchemy import event
-from sqlalchemy.engine import make_url
+from sqlalchemy.engine import URL, make_url
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase
 
@@ -10,7 +10,16 @@ class Base(DeclarativeBase):
     pass
 
 
+def mysql_url(database=None):
+    return URL.create("mysql+aiomysql", username=settings.mysql_user,
+                      password=settings.mysql_password, host=settings.mysql_host,
+                      port=settings.mysql_port, database=database or settings.mysql_database,
+                      query={"charset": "utf8mb4"})
+
+
 def database_url():
+    if settings.database_backend == "mysql":
+        return mysql_url()
     url = make_url(settings.database_url)
     if url.get_backend_name() == "sqlite" and url.database not in (None, ":memory:"):
         from pathlib import Path
@@ -21,7 +30,11 @@ def database_url():
     return url
 
 
-engine = create_async_engine(database_url(), pool_pre_ping=True)
+url = database_url()
+engine = create_async_engine(
+    url, pool_pre_ping=True,
+    **({"isolation_level": "READ COMMITTED"} if url.get_backend_name() == "mysql" else {}),
+)
 if engine.dialect.name == "sqlite":
     @event.listens_for(engine.sync_engine, "connect")
     def sqlite_pragmas(connection, _):

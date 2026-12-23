@@ -38,25 +38,28 @@ async def stop_tasks():
     await asyncio.gather(*tasks, return_exceptions=True)
 
 
-async def complete(system, content):
-    if settings.llm_provider == "none":
+async def complete(system, content, *, json_mode=False, provider=None):
+    provider = provider or settings.llm_provider
+    if provider == "none":
         raise RuntimeError("No LLM configured")
     async with httpx.AsyncClient(timeout=settings.ai_timeout_seconds) as client:
-        if settings.llm_provider == "gemini" and settings.gemini_api_key:
+        if provider == "gemini" and settings.gemini_api_key:
             response = await client.post(
                 f"https://generativelanguage.googleapis.com/v1beta/models/{settings.gemini_model}:generateContent",
                 headers={"x-goog-api-key": settings.gemini_api_key},
                 json={"system_instruction": {"parts": [{"text": system}]},
-                      "contents": [{"parts": [{"text": content}]}]},
+                      "contents": [{"parts": [{"text": content}]}],
+                      **({"generationConfig": {"responseMimeType": "application/json"}} if json_mode else {})},
             )
             response.raise_for_status()
             return response.json()["candidates"][0]["content"]["parts"][0]["text"].strip()
-        if settings.llm_provider == "groq" and settings.groq_api_key:
+        if provider == "groq" and settings.groq_api_key:
             response = await client.post(
                 "https://api.groq.com/openai/v1/chat/completions",
                 headers={"Authorization": f"Bearer {settings.groq_api_key}"},
                 json={"model": settings.groq_model, "messages": [
-                    {"role": "system", "content": system}, {"role": "user", "content": content}]},
+                    {"role": "system", "content": system}, {"role": "user", "content": content}],
+                    **({"response_format": {"type": "json_object"}} if json_mode else {})},
             )
             response.raise_for_status()
             return response.json()["choices"][0]["message"]["content"].strip()
@@ -131,31 +134,31 @@ async def fact_sheet(db, match_id, cycle, innings):
     balls = (await db.scalars(select(Ball).where(
         Ball.match_id == match_id, Ball.cycle == cycle, Ball.innings == innings,
     ).order_by(Ball.seq))).all()
-    card = scorecard(balls, innings=innings, cycle=cycle)
+    target = None
+    if innings == 2:
+        first = (await db.scalars(select(Ball).where(
+            Ball.match_id == match_id, Ball.cycle == cycle, Ball.innings == 1,
+        ))).all()
+        target = sum(b.runs_batter + b.runs_extras for b in first) + 1
+    card = scorecard(balls, innings=innings, cycle=cycle, target=target)
+    card["delivery_count"] = len(balls)
+    overs = {}
+    for b in balls:
+        over = overs.setdefault(b.over_num + 1, {"over": b.over_num + 1, "runs": 0, "wickets": 0})
+        over["runs"] += b.runs_batter + b.runs_extras
+        over["wickets"] += int(b.is_wicket)
+    card["over_summaries"] = list(overs.values())
+    card["top_scorers"] = [b["name"] for b in card["batting"]
+                           if b["runs"] == card["batting"][0]["runs"]] if card["batting"] else []
+    card["top_wicket_takers"] = [b["name"] for b in card["bowling"]
+                                if b["wickets"] == card["bowling"][0]["wickets"]] if (
+                                    card["bowling"] and card["bowling"][0]["wickets"]) else []
     card["last_balls"] = [fallback_commentary({
         "is_wicket": b.is_wicket, "player_out": b.player_out, "batter": b.batter,
         "extra_type": b.extra_type, "runs_extras": b.runs_extras,
         "runs_batter": b.runs_batter, "bowler": b.bowler,
     }) for b in balls[-6:]]
     return card
-
-
-def grounded_answer(question, card):
-    # Only answer recognized questions. All figures come directly from the fact sheet.
-    q = question.strip().lower().rstrip("?.!").strip()
-    if re.fullmatch(r"(who is (the )?(top|highest) scorer|top scorer|highest scorer)", q):
-        if card["batting"]:
-            b = card["batting"][0]
-            return f"{b['name']} is the top scorer with {b['runs']} runs from {b['balls']} balls."
-    if re.fullmatch(r"(what is (the )?(current )?run rate|current run rate|run rate|crr)", q):
-        return f"The current run rate is {card['run_rate']} runs per over."
-    if re.fullmatch(r"(what is (the )?(current )?score|current score|score)", q):
-        return f"The score is {card['runs']}/{card['wickets']} after {card['overs']} overs."
-    if re.fullmatch(r"(who has (the )?most wickets|top wicket taker|best bowler)", q):
-        if card["bowling"] and card["bowling"][0]["wickets"]:
-            b = card["bowling"][0]
-            return f"{b['name']} has {b['wickets']} wickets for {b['runs']} runs."
-    return REFUSAL
 
 
 async def write_summary(match_id, cycle, innings):

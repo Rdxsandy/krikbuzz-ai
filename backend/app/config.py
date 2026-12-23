@@ -13,6 +13,12 @@ class Settings(BaseSettings):
     app_env: str = "development"
     instance_id: str = "api-node-1"
     database_url: str = "sqlite+aiosqlite:///./krikbuzz.db"
+    database_backend: str = "url"
+    mysql_host: str = "127.0.0.1"
+    mysql_port: int = 3306
+    mysql_user: str = "root"
+    mysql_password: str = ""
+    mysql_database: str = "krikbuzz"
     redis_url: str = ""
     jwt_secret_key: str = ""
     jwt_expire_minutes: int = 1440
@@ -23,6 +29,7 @@ class Settings(BaseSettings):
     simulator_interval_seconds: float = 3.0
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
     llm_provider: str = "none"
+    ask_match_provider: str = ""
     gemini_api_key: str = ""
     gemini_model: str = "gemini-2.5-flash"
     groq_api_key: str = ""
@@ -31,6 +38,14 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_settings(self):
+        if self.database_backend not in ("url", "mysql"):
+            raise ValueError("DATABASE_BACKEND must be url or mysql")
+        if self.database_backend == "mysql" and not self.mysql_password:
+            raise ValueError("MYSQL_PASSWORD is required for MySQL")
+        if not 1 <= self.mysql_port <= 65535:
+            raise ValueError("MYSQL_PORT must be a valid port")
+        if self.ask_match_provider not in ("", "none", "gemini", "groq"):
+            raise ValueError("ASK_MATCH_PROVIDER must be none, gemini or groq")
         if self.app_env != "development" and (
             len(self.jwt_secret_key) < 32 or self.jwt_secret_key.startswith("replace-")
         ):
