@@ -10,6 +10,12 @@ The implementation follows the supplied *Krikbuzz Live — Scalable Architecture
 - `frontend/` contains the React, Vite and Tailwind match center.
 - `.env.example` lists the shared configuration values.
 
+## Live deployment
+
+- **Frontend (Vercel):** [https://krikbuzz-ai-tau.vercel.app](https://krikbuzz-ai-tau.vercel.app)
+- **Backend API (Render):** [https://krikbuzz-api-r06q.onrender.com](https://krikbuzz-api-r06q.onrender.com) (`GET /api/ready`)
+- **Database & Redis:** Neon PostgreSQL + Upstash Redis (`rediss://`)
+
 ## Local setup
 
 Use Python 3.11 or newer, Node.js 20 or newer and a local MySQL 8 server.
