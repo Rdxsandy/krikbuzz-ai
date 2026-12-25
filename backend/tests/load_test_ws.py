@@ -1,4 +1,4 @@
-"""Run against a local API with the simulator disabled and an admin seed configured."""
+"""Run a 50-client replay check, optionally spread across API instances."""
 import argparse
 import asyncio
 import json
@@ -16,7 +16,12 @@ async def wait_for_seq(socket, seq):
             return event["seq"]
 
 
-async def run(base, ws_base):
+def distribute(bases, count):
+    """Assign clients evenly across the configured WebSocket endpoints."""
+    return [bases[index % len(bases)] for index in range(count)]
+
+
+async def run(base, ws_bases):
     email = os.environ["ADMIN_SEED_EMAIL"]
     password = os.environ["ADMIN_SEED_PASSWORD"]
     sockets = []
@@ -34,7 +39,8 @@ async def run(base, ws_base):
 
         try:
             sockets = await asyncio.gather(*[
-                connect(f"{ws_base}/ws?matchId=demo&since={since}") for _ in range(50)
+                connect(f"{ws_base}/ws?matchId=demo&since={since}")
+                for ws_base in distribute(ws_bases, 50)
             ])
             start = perf_counter()
             seq = await emit()
@@ -44,7 +50,8 @@ async def run(base, ws_base):
             await asyncio.gather(*(s.close() for s in sockets[:10]))
             missed = [await emit() for _ in range(3)]
             reconnect = await asyncio.gather(*[
-                connect(f"{ws_base}/ws?matchId=demo&since={seq}") for _ in range(10)
+                connect(f"{ws_base}/ws?matchId=demo&since={seq}")
+                for ws_base in distribute(ws_bases, 10)
             ])
             sockets[:10] = reconnect
 
@@ -57,7 +64,8 @@ async def run(base, ws_base):
                 assert received == missed, (received, missed)
 
             await asyncio.wait_for(asyncio.gather(*(verify(s) for s in reconnect)), timeout=10)
-            print(f"50 clients received seq {seq} in {elapsed:.1f} ms; 10 clients replayed {missed}")
+            print(f"50 clients across {len(ws_bases)} API instance(s) received seq "
+                  f"{seq} in {elapsed:.1f} ms; 10 clients replayed {missed}")
         finally:
             await asyncio.gather(*(s.close() for s in sockets), return_exceptions=True)
 
@@ -65,6 +73,12 @@ async def run(base, ws_base):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--base", default="http://localhost:8000")
-    parser.add_argument("--ws-base", default="ws://localhost:8000")
+    parser.add_argument(
+        "--ws-bases", default="ws://localhost:8000",
+        help="Comma-separated WebSocket base URLs, for example ws://localhost:8000,ws://localhost:8001",
+    )
     args = parser.parse_args()
-    asyncio.run(run(args.base, args.ws_base))
+    ws_bases = [value.strip().rstrip("/") for value in args.ws_bases.split(",") if value.strip()]
+    if not ws_bases:
+        parser.error("--ws-bases must include at least one URL")
+    asyncio.run(run(args.base.rstrip("/"), ws_bases))

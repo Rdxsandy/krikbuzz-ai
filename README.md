@@ -78,25 +78,55 @@ Run the unit and API tests from `backend/`. The test configuration uses an isola
 .\.venv\Scripts\python -m pytest
 ~~~
 
-For the 50-client benchmark, start the API with the simulator disabled and an admin seed configured. Export the same admin credentials into the benchmark terminal before running the script.
+For a repeatable benchmark, use the isolated two-instance PostgreSQL and Redis stack. It binds only to localhost, uses its own database volume, and keeps the simulator disabled. It does not touch the local MySQL match database.
 
 ~~~powershell
-$env:ADMIN_SEED_EMAIL = "your-admin-email"
-$env:ADMIN_SEED_PASSWORD = "your-admin-password"
-.\.venv\Scripts\python tests/load_test_ws.py
+docker compose -p krikbuzz-verify -f docker-compose.verify.yml up --build -d
 ~~~
 
-From `frontend/`, run `npm run build` to check the production bundle. The benchmark measures a local run and is not a production capacity guarantee.
+Wait for both APIs to return healthy.
 
+~~~powershell
+Invoke-RestMethod http://localhost:18000/api/health
+Invoke-RestMethod http://localhost:18001/api/health
+~~~
+
+From `backend/`, run the load test with the local verification admin. It spreads 50 WebSocket clients across both API instances, sends a delivery through the first instance, and checks that all clients receive it within one second. It then reconnects 10 clients across both instances and checks that they replay the three missed deliveries in order.
+
+~~~powershell
+$env:ADMIN_SEED_EMAIL = "load-test-admin@localhost"
+$env:ADMIN_SEED_PASSWORD = "load-test-only"
+.\.venv\Scripts\python tests/load_test_ws.py --base http://localhost:18000 --ws-bases ws://localhost:18000,ws://localhost:18001
+~~~
+
+The script adds four deliveries to the dedicated verification database on each run. Remove the stack and its isolated database volume when finished.
+
+~~~powershell
+docker compose -p krikbuzz-verify -f docker-compose.verify.yml down -v
+~~~
+
+From `frontend/`, run `npm run build` to check the production bundle. A successful local benchmark is a development check, not a production capacity guarantee.
 ## PostgreSQL and Redis
 
-For the guide's multi-instance configuration, set `DATABASE_BACKEND=url`, `DATABASE_URL` to a `postgresql+asyncpg://` URL and `REDIS_URL` to the shared Redis URL. Use the same strong JWT secret on every API instance. Run migrations from `backend/` before starting the API.
+For production, use the variables listed in [.env.production.example](.env.production.example) as the field names for your hosting provider's secret settings. Set `APP_ENV=production`, `DATABASE_BACKEND=url`, a PostgreSQL `DATABASE_URL` using `postgresql+asyncpg://`, a shared `REDIS_URL`, a strong shared `JWT_SECRET_KEY`, and the public frontend origin in `CORS_ORIGINS`. Use the provider's TLS-enabled Redis URL. Keep credentials in the provider's secret manager and URL-encode reserved characters in database passwords.
 
 ~~~powershell
 .\.venv\Scripts\alembic upgrade head
 ~~~
 
-The root `docker-compose.yml` also defines a development environment with PostgreSQL, Redis, a migration service, two API instances and the frontend. Start it with `docker compose up --build` after setting the secret and optional admin credentials in `.env`. The API instances listen on host ports 8000 and 8001. The included database password and Compose defaults are for local development only.
+The API exposes `GET /api/health` for process health and `GET /api/ready` for PostgreSQL and Redis readiness. The deployment platform should use `/api/ready` for instance health checks.
+
+The root `docker-compose.yml` defines a local PostgreSQL and Redis environment with a migration service, two API instances and the frontend. Start it with `docker compose up --build`. The API instances listen on host ports 8000 and 8001. Its database password and JWT fallback are for local development only.
+
+To preserve existing MySQL match history, stop the local API, set `POSTGRES_MIGRATION_URL` to a dedicated empty PostgreSQL database, and run the one-time copy from `backend/`.
+
+~~~powershell
+.\.venv\Scripts\python -m scripts.migrate_mysql_to_postgres
+~~~
+
+The migration applies Alembic, copies all application rows, verifies the counts and resets PostgreSQL ID sequences. It refuses to overwrite existing target data. Keep the MySQL source unchanged until the PostgreSQL deployment has been confirmed.
+
+For hosted deployment, the API and all instances need the same PostgreSQL URL and Redis URL. Set `VITE_API_BASE_URL` and `VITE_WS_BASE_URL` at frontend build time. The WebSocket URL must use `wss://` on HTTPS sites. Run Alembic migrations as a release step before starting or scaling API instances.
 
 ## AI settings
 

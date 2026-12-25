@@ -1,0 +1,81 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: krikbuzz
+      POSTGRES_PASSWORD: verify_only
+      POSTGRES_DB: krikbuzz_verify
+    ports: ["127.0.0.1:55432:5432"]
+    volumes: ["verify-pgdata:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U krikbuzz -d krikbuzz_verify"]
+      interval: 3s
+      timeout: 3s
+      retries: 15
+
+  redis:
+    image: redis:7-alpine
+    ports: ["127.0.0.1:56379:6379"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 15
+
+  migrate:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    command: ["alembic", "upgrade", "head"]
+    environment: &verify-api-env
+      APP_ENV: development
+      DATABASE_BACKEND: url
+      DATABASE_URL: postgresql+asyncpg://krikbuzz:verify_only@postgres:5432/krikbuzz_verify
+      REDIS_URL: redis://redis:6379/0
+      JWT_SECRET_KEY: verify-only-local-secret-change-before-sharing
+      ADMIN_SEED_EMAIL: ${VERIFY_ADMIN_SEED_EMAIL:-load-test-admin@localhost}
+      ADMIN_SEED_PASSWORD: ${VERIFY_ADMIN_SEED_PASSWORD:-load-test-only}
+      SIMULATOR_ENABLED: "false"
+      DEMO_MATCH_ID: demo
+      CORS_ORIGINS: http://localhost:5173
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  api1:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    environment:
+      <<: *verify-api-env
+      INSTANCE_ID: verify-node-1
+    ports: ["127.0.0.1:18000:8000"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/ready', timeout=2).read()"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 10s
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+
+  api2:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    environment:
+      <<: *verify-api-env
+      INSTANCE_ID: verify-node-2
+    ports: ["127.0.0.1:18001:8000"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/ready', timeout=2).read()"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 10s
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+
+volumes:
+  verify-pgdata:

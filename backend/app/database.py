@@ -31,8 +31,12 @@ def database_url():
 
 
 url = database_url()
+connect_args = {}
+if url.get_backend_name() == "postgresql" and url.host and "-pooler." in url.host:
+    connect_args["statement_cache_size"] = 0
 engine = create_async_engine(
     url, pool_pre_ping=True,
+    **({"connect_args": connect_args} if connect_args else {}),
     **({"isolation_level": "READ COMMITTED"} if url.get_backend_name() == "mysql" else {}),
 )
 if engine.dialect.name == "sqlite":

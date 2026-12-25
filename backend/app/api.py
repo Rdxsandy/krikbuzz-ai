@@ -1,7 +1,7 @@
 import asyncio
 
 from fastapi import APIRouter, Depends, HTTPException, Query, WebSocket
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -50,6 +50,17 @@ def prediction_view(p, match=None):
 @router.get("/health")
 async def health():
     return {"status": "ok"}
+
+
+@router.get("/ready")
+async def ready(db: AsyncSession = Depends(get_db)):
+    try:
+        await db.execute(text("SELECT 1"))
+        if bus.redis:
+            await bus.redis.ping()
+    except Exception as exc:
+        raise HTTPException(503, "Required database or Redis service is unavailable") from exc
+    return {"status": "ready"}
 
 
 @router.post("/auth/signup", status_code=201)

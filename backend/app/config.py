@@ -3,6 +3,7 @@ from secrets import token_hex
 
 from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from sqlalchemy.engine import make_url
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -19,6 +20,7 @@ class Settings(BaseSettings):
     mysql_user: str = "root"
     mysql_password: str = ""
     mysql_database: str = "krikbuzz"
+    postgres_migration_url: str = ""
     redis_url: str = ""
     jwt_secret_key: str = ""
     jwt_expire_minutes: int = 1440
@@ -50,6 +52,17 @@ class Settings(BaseSettings):
             len(self.jwt_secret_key) < 32 or self.jwt_secret_key.startswith("replace-")
         ):
             raise ValueError("Set a strong JWT_SECRET_KEY outside development")
+        if self.app_env.casefold() in ("production", "prod"):
+            if self.database_backend != "url":
+                raise ValueError("Production requires DATABASE_BACKEND=url")
+            try:
+                target_database = make_url(self.database_url)
+            except Exception as exc:
+                raise ValueError("Production requires a valid PostgreSQL DATABASE_URL") from exc
+            if target_database.drivername != "postgresql+asyncpg":
+                raise ValueError("Production DATABASE_URL must use postgresql+asyncpg")
+            if not self.redis_url.startswith(("redis://", "rediss://")):
+                raise ValueError("Production requires a Redis URL")
         if not self.jwt_secret_key or self.jwt_secret_key.startswith("replace-"):
             self.jwt_secret_key = token_hex(32)
         if bool(self.admin_seed_email) != bool(self.admin_seed_password):

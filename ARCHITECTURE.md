@@ -17,6 +17,8 @@ SQLite for tests        PostgreSQL via DATABASE_URL
 
 The API owns authentication, scoring, prediction locks and moderation. The browser renders server-provided scores and keeps the last received sequence for reconnects. Local development uses MySQL with an in-process event bus. SQLite remains available for isolated tests and as a backup source.
 
+Production configuration requires PostgreSQL through `DATABASE_BACKEND=url`, a shared Redis URL and a strong JWT secret. `GET /api/health` reports process liveness. `GET /api/ready` checks PostgreSQL and Redis before an instance receives traffic.
+
 ## Deliveries and scoring
 
 The simulator or an admin submits a delivery. The service locks the match row in MySQL or PostgreSQL, allocates the next sequence, inserts the delivery, computes a scorecard and settles any completed over in the same transaction. A process-local lock serializes match writes in SQLite. A unique constraint on match and sequence protects the delivery log.
@@ -59,4 +61,6 @@ At 100,000 connected fans, socket memory, file descriptors and reconnect traffic
 
 ## Deployment checks
 
-Use a strong shared JWT secret, TLS, restricted CORS and managed database credentials. Run Alembic migrations before starting PostgreSQL-backed instances. Verify the contract suite, the 50-client replay benchmark and cross-instance delivery in the target environment. The local benchmark has not yet been run.
+Use a strong shared JWT secret, TLS, restricted CORS and managed database credentials. Run Alembic migrations before starting PostgreSQL-backed instances. The root Compose file runs PostgreSQL, Redis and two API instances locally. A separate one-time migration copies an existing MySQL database into a dedicated empty PostgreSQL database and verifies copied row counts.
+
+The isolated verification Compose file starts PostgreSQL, Redis and two API instances without using the local MySQL database. The load script spreads 50 WebSocket clients across both instances, checks live delivery within one second, then reconnects 10 clients and checks ordered replay of three missed deliveries. This verifies local two-instance fan-out and replay. It does not measure production capacity or validate TLS, a load balancer, or managed hosting.
