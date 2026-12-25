@@ -1,0 +1,48 @@
+services:
+  - type: web
+    name: krikbuzz-api
+    runtime: python
+    rootDir: backend
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/ready
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.2"
+      - key: APP_ENV
+        value: production
+      - key: INSTANCE_ID
+        value: krikbuzz-api-1
+      - key: DATABASE_BACKEND
+        value: url
+      - key: DATABASE_URL
+        sync: false
+      - key: REDIS_URL
+        sync: false
+      - key: JWT_SECRET_KEY
+        generateValue: true
+      - key: JWT_EXPIRE_MINUTES
+        value: "1440"
+      - key: ADMIN_SEED_EMAIL
+        value: 220108062@hbtu.ac.in
+      - key: ADMIN_SEED_PASSWORD
+        sync: false
+      - key: DEMO_MATCH_ID
+        value: demo
+      - key: SIMULATOR_ENABLED
+        value: "true"
+      - key: SIMULATOR_INTERVAL_SECONDS
+        value: "3"
+      - key: CORS_ORIGINS
+        sync: false
+      - key: LLM_PROVIDER
+        value: none
+      - key: ASK_MATCH_PROVIDER
+        value: gemini
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-2.5-flash
+      - key: AI_TIMEOUT_SECONDS
+        value: "8"
