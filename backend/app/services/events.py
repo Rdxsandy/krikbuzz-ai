@@ -10,10 +10,27 @@ from app.config import settings
 log = logging.getLogger(__name__)
 
 
+def parse_match_channel(channel):
+    prefix, suffix = "match:", ":events"
+    if channel.startswith(prefix) and channel.endswith(suffix):
+        return channel[len(prefix):-len(suffix)] or None
+    return None
+
+
 class EventBus:
     def __init__(self):
         self.clients = defaultdict(set)
-        self.redis = Redis.from_url(settings.redis_url, decode_responses=True) if settings.redis_url else None
+        self.redis = (
+            Redis.from_url(
+                settings.redis_url,
+                decode_responses=True,
+                socket_connect_timeout=5,
+                health_check_interval=30,
+                retry_on_timeout=True,
+            )
+            if settings.redis_url
+            else None
+        )
         self.task = None
 
     def subscribe(self, match_id):
@@ -52,8 +69,9 @@ class EventBus:
                     await pubsub.psubscribe("match:*:events")
                     async for message in pubsub.listen():
                         if message["type"] == "pmessage":
-                            match_id = message["channel"].split(":")[1]
-                            self.dispatch(match_id, json.loads(message["data"]))
+                            match_id = parse_match_channel(message["channel"])
+                            if match_id:
+                                self.dispatch(match_id, json.loads(message["data"]))
             except asyncio.CancelledError:
                 raise
             except Exception:

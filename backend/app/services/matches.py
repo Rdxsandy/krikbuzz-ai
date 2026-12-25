@@ -7,6 +7,7 @@ from sqlalchemy import select
 from app.config import settings
 from app.models import Ball, Match, Prediction, timestamp
 from app.schemas import Delivery
+from app.services.cache import invalidate_leaderboard_cache, set_match_cache
 from app.services.events import bus
 from app.services.lifecycle import advance_match, innings_end_reason, start_next_cycle
 from app.services.playing_xi import batting_ends, bowling_options, prepare_delivery
@@ -92,6 +93,8 @@ async def begin_next_cycle(db, match_id):
         start_next_cycle(match)
         state = match_frame(match, await current_card(db, match))
         await db.commit()
+        await set_match_cache(match_id, state)
+        await invalidate_leaderboard_cache(match_id, match.cycle)
         await bus.publish(match_id, {"type": "match_state", "phase": "cycle_started",
                                      "reason": None, "match": state})
         return state
@@ -128,14 +131,16 @@ async def ingest(db, match_id, delivery=None):
         phase, reason = advance_match(match, card)
         if over_done:
             await settle_over(db, match_id, cycle, innings, ball.over_num)
-        state = match_frame(match, await current_card(db, match)) if phase else None
+        state = match_frame(match, await current_card(db, match)) if phase else match_frame(match, card)
         await db.commit()
+        await set_match_cache(match_id, state)
         frame = ball_frame(ball)
         await bus.publish(match_id, frame)
         if phase:
             await bus.publish(match_id, {"type": "match_state", "phase": phase,
                                          "reason": reason, "match": state})
         if over_done or phase:
+            await invalidate_leaderboard_cache(match_id, cycle)
             board = await leaderboard(db, match_id, cycle)
             await bus.publish(match_id, {"type": "leaderboard_update", "match_id": match_id,
                                          "over": ball.over_num, "leaderboard": board})

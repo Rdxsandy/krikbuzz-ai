@@ -12,6 +12,9 @@ from app.database import get_db
 from app.models import ChatMessage, InningsSummary, Match, Prediction, User, timestamp
 from app.schemas import AskInput, ChatInput, Delivery, Login, Predict, Signup
 from app.services.ai_service import moderate
+from app.services.cache import (
+    get_leaderboard_cache, get_match_cache, set_leaderboard_cache, set_match_cache,
+)
 from app.services.match_qa import answer_match
 from app.services.events import bus
 from app.services.cycle_history import cycle_history
@@ -95,13 +98,27 @@ async def me(user=Depends(current_user)):
 @router.get("/matches")
 async def matches(db: AsyncSession = Depends(get_db)):
     rows = (await db.scalars(select(Match).order_by(Match.id))).all()
-    return {"matches": [match_frame(m, await current_card(db, m)) for m in rows]}
+    frames = []
+    for m in rows:
+        cached = await get_match_cache(m.id)
+        if cached is not None:
+            frames.append(cached)
+        else:
+            frame = match_frame(m, await current_card(db, m))
+            await set_match_cache(m.id, frame)
+            frames.append(frame)
+    return {"matches": frames}
 
 
 @router.get("/matches/{match_id}")
 async def match_detail(match_id: str, db: AsyncSession = Depends(get_db)):
+    cached = await get_match_cache(match_id)
+    if cached is not None:
+        return cached
     match = await get_match(db, match_id)
-    return match_frame(match, await current_card(db, match))
+    frame = match_frame(match, await current_card(db, match))
+    await set_match_cache(match_id, frame)
+    return frame
 
 
 @router.get("/matches/{match_id}/balls")
@@ -182,7 +199,12 @@ async def my_predictions(match_id: str, cycle: int | None = Query(None, ge=1),
 async def board(match_id: str, limit: int = Query(20, ge=1, le=100),
                 db: AsyncSession = Depends(get_db)):
     match = await get_match(db, match_id)
-    return {"match_id": match_id, "leaderboard": await leaderboard(db, match_id, match.cycle, limit)}
+    cached = await get_leaderboard_cache(match_id, match.cycle, limit)
+    if cached is not None:
+        return {"match_id": match_id, "leaderboard": cached}
+    entries = await leaderboard(db, match_id, match.cycle, limit)
+    await set_leaderboard_cache(match_id, match.cycle, limit, entries)
+    return {"match_id": match_id, "leaderboard": entries}
 
 
 @router.post("/matches/{match_id}/chat", status_code=201)
