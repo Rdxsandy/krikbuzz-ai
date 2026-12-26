@@ -38,9 +38,18 @@ export function useMatchWebSocket(matchId, onEvent) {
             seq.current = cache.seq
             ballsRef.current = Array.isArray(cache.balls) ? cache.balls : []
           } else {
-            // A new viewer starts with the most recent deliveries.
-            seq.current = Math.max(0, latest.last_seq - 30)
-            ballsRef.current = []
+            // A new viewer hydrates recent deliveries in one batch instead of bursting 30 WS frames.
+            const startSince = Math.max(0, latest.last_seq - 30)
+            const initial = await request('/matches/' + encodeURIComponent(matchId) + '/balls?since=' + startSince)
+            if (stopped) return
+            const initialBalls = Array.isArray(initial.balls) ? initial.balls : []
+            if (initialBalls.length) {
+              seq.current = initialBalls[initialBalls.length - 1].seq
+              ballsRef.current = initialBalls.slice().reverse().slice(0, 100)
+            } else {
+              seq.current = startSince
+              ballsRef.current = []
+            }
           }
           setBalls(ballsRef.current)
         }
@@ -51,6 +60,7 @@ export function useMatchWebSocket(matchId, onEvent) {
           matchRef.current = null
         }
         updateMatch(latest)
+        if (ballsRef.current.length) save()
         setError('')
         socket = new WebSocket(WS + '/ws?matchId=' + encodeURIComponent(matchId) + '&since=' + seq.current)
         socket.onopen = () => { if (!stopped) { setStatus('connected'); retries = 0 } }

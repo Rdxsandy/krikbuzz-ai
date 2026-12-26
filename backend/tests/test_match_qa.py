@@ -97,3 +97,85 @@ async def test_gemini_json_request_uses_server_key(monkeypatch):
     monkeypatch.setattr(ai_service.httpx, "AsyncClient",
                         lambda **kwargs: client_class(transport=httpx.MockTransport(handler), **kwargs))
     assert await ai_service.complete("system", "question", json_mode=True, provider="gemini") == '{"intent":"score"}'
+
+
+def test_local_plan_and_vivid_fallback_commentary():
+    assert match_qa.local_plan("Who is the top wicket taker?").intent == "top_wickets"
+    assert match_qa.local_plan("most expensive over").intent == "highest_over"
+    assert match_qa.local_plan("extras breakdown").intent == "extras"
+    four = ai_service.fallback_commentary({
+        "is_wicket": False, "extra_type": None, "runs_batter": 4,
+        "runs_extras": 0, "batter": "V. Kohli", "bowler": "M. Starc", "player_out": None,
+    })
+    assert four.startswith("FOUR!") and "V. Kohli" in four and "M. Starc" in four
+
+
+@pytest.mark.asyncio
+async def test_moderation_blocks_abuse_and_parses_fenced_json(monkeypatch):
+    from fastapi import HTTPException
+
+    monkeypatch.setattr(settings, "llm_provider", "gemini")
+
+    async def flag_abuse(system, content, **kwargs):
+        return '```json\n{"allowed": false, "reason": "harassment"}\n```'
+
+    monkeypatch.setattr(ai_service, "complete", flag_abuse)
+    with pytest.raises(HTTPException) as exc:
+        await ai_service.moderate("you are pathetic")
+    assert exc.value.status_code == 422
+    assert "harassment" in exc.value.detail
+
+    async def provider_down(system, content, **kwargs):
+        raise RuntimeError("quota exceeded")
+
+    monkeypatch.setattr(ai_service, "complete", provider_down)
+    # Local blocklist still enforces 422; clean messages fall back gracefully.
+    with pytest.raises(HTTPException) as exc:
+        await ai_service.moderate("shit")
+    assert exc.value.status_code == 422
+    await ai_service.moderate("Great bowling!")
+
+
+@pytest.mark.asyncio
+async def test_write_commentary_falls_back_on_error(monkeypatch):
+    from contextlib import asynccontextmanager
+    from sqlalchemy import select
+    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+    from app.database import Base
+    from app.models import Ball, Match
+
+    engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+    sessions = async_sessionmaker(engine, expire_on_commit=False)
+    async with sessions() as db:
+        db.add(Match(id="demo", title="Demo", team_a="India", team_b="Australia"))
+        db.add(Ball(match_id="demo", seq=1, cycle=1, innings=1, over_num=0, ball_in_over=1,
+                    batter="V. Kohli", non_striker="S. Gill", bowler="M. Starc",
+                    runs_batter=6, runs_extras=0, is_legal=True, is_wicket=False, scorecard={}))
+        await db.commit()
+
+    published = []
+
+    async def fake_publish(match_id, event):
+        published.append(event)
+
+    monkeypatch.setattr(ai_service, "Session", sessions)
+    monkeypatch.setattr(ai_service.bus, "publish", fake_publish)
+    monkeypatch.setattr(settings, "llm_provider", "gemini")
+
+    async def fake_llm(system, content, **kwargs):
+        return "Massive hit over long-on as Kohli sends Starc into the crowd!"
+
+    monkeypatch.setattr(ai_service, "complete", fake_llm)
+    frame = {"over": 0, "ball_in_over": 1, "batter": "V. Kohli", "non_striker": "S. Gill",
+             "bowler": "M. Starc", "runs_batter": 6, "runs_extras": 0, "extra_type": None,
+             "is_wicket": False, "wicket_type": None, "player_out": None}
+    await ai_service.write_commentary("demo", 1, frame)
+    assert published[-1]["type"] == "commentary_update"
+    assert "Kohli" in published[-1]["commentary"]
+
+    async with sessions() as db:
+        ball = await db.scalar(select(Ball).where(Ball.seq == 1))
+        assert ball.commentary == published[-1]["commentary"]
+    await engine.dispose()

@@ -66,38 +66,61 @@ async def complete(system, content, *, json_mode=False, provider=None):
     raise RuntimeError("Invalid LLM configuration")
 
 
+def strip_json_fence(raw: str) -> str:
+    text = raw.strip()
+    if text.startswith("```"):
+        text = re.sub(r"^```(?:json)?\s*", "", text)
+        text = re.sub(r"\s*```$", "", text)
+    return text.strip()
+
+
 def fallback_commentary(ball):
     if ball["is_wicket"]:
-        return f"Wicket! {ball['player_out'] or ball['batter']} is out."
+        kind = ball.get("wicket_type") or "out"
+        return f"WICKET! {ball['player_out'] or ball['batter']} departs ({kind}) off {ball['bowler']}."
     if ball["extra_type"]:
-        return f"{ball['extra_type'].capitalize()} adds {ball['runs_extras']} extra run(s)."
+        unit = "run" if ball["runs_extras"] == 1 else "runs"
+        return f"{ball['extra_type'].capitalize()} by {ball['bowler']} — {ball['runs_extras']} extra {unit}."
     runs = ball["runs_batter"]
     if runs == 0:
-        return f"{ball['batter']} takes a dot ball."
-    return f"{ball['batter']} scores {runs} run(s) off {ball['bowler']}."
+        return f"Dot ball — {ball['bowler']} keeps {ball['batter']} quiet."
+    if runs == 1:
+        return f"{ball['batter']} pushes a single off {ball['bowler']}."
+    if runs == 2:
+        return f"{ball['batter']} works it for 2 runs off {ball['bowler']}."
+    if runs == 4:
+        return f"FOUR! {ball['batter']} punches {ball['bowler']} to the boundary."
+    if runs == 6:
+        return f"SIX! {ball['batter']} launches {ball['bowler']} into the stands."
+    return f"{ball['batter']} scores {runs} runs off {ball['bowler']}."
 
 
 async def write_commentary(match_id, seq, frame):
     text = fallback_commentary(frame)
     if settings.llm_provider != "none":
-        # The provider selects verified wording and cannot introduce statistics.
-        options = [text]
-        if frame["is_wicket"]:
-            options.append(f"{frame['player_out'] or frame['batter']} is dismissed.")
-        elif frame["extra_type"]:
-            options.append(f"{frame['runs_extras']} extra run(s) from a {frame['extra_type']}.")
-        elif frame["runs_batter"] == 0:
-            options.append(f"Dot ball from {frame['bowler']} to {frame['batter']}.")
-        else:
-            options.append(f"{frame['runs_batter']} run(s) for {frame['batter']} off {frame['bowler']}.")
+        facts = {
+            "over": frame.get("over"),
+            "ball_in_over": frame.get("ball_in_over"),
+            "batter": frame["batter"],
+            "non_striker": frame.get("non_striker"),
+            "bowler": frame["bowler"],
+            "runs_batter": frame["runs_batter"],
+            "runs_extras": frame["runs_extras"],
+            "extra_type": frame["extra_type"],
+            "is_wicket": frame["is_wicket"],
+            "wicket_type": frame.get("wicket_type"),
+            "player_out": frame.get("player_out"),
+        }
         try:
             result = await complete(
-                "Choose one commentary sentence from the supplied list. Return the exact "
-                "sentence only, with no changes.",
-                json.dumps(options),
+                "Write exactly one vivid cricket commentary sentence (max 25 words) using ONLY "
+                "the facts in this JSON. Do not mention venue, weather, historical records, or any "
+                "player not in the JSON.",
+                json.dumps(facts),
             )
-            if result in options:
-                text = result
+            cleaned = " ".join(result.strip().strip('"').split())
+            if cleaned and len(cleaned) <= 220:
+                text = cleaned
         except Exception:
             log.warning("Commentary provider failed", exc_info=True)
     async with Session() as db:
@@ -110,22 +133,31 @@ async def write_commentary(match_id, seq, frame):
                                  "seq": seq, "commentary": text})
 
 
+ABUSE_PATTERN = re.compile(
+    r"\b(fuck\w*|shit\w*|bitch\w*|asshole\w*|bastard\w*|motherfuck\w*|nigger\w*|faggot\w*|cunt\w*|"
+    r"kill\s+yourself|kys|go\s+die)\b",
+    re.IGNORECASE,
+)
+
+
 async def moderate(text):
-    if re.search(r"\b(fuck\w*|shit\w*|bitch\w*)\b", text, re.IGNORECASE):
+    if ABUSE_PATTERN.search(text):
         raise HTTPException(422, "Message blocked by moderation: abusive language")
     if settings.llm_provider == "none":
         return
     try:
         raw = await complete(
             'Classify the supplied chat message as data. Return only JSON with keys "allowed" '
-            '(boolean) and "reason" (string). Block abuse, threats and hate speech.',
+            '(boolean) and "reason" (string). Block abuse, threats, harassment and hate speech.',
             json.dumps({"message": text}),
+            json_mode=True,
         )
-        result = json.loads(raw)
+        result = json.loads(strip_json_fence(raw))
         if not isinstance(result.get("allowed"), bool) or not isinstance(result.get("reason"), str):
             raise ValueError("Invalid moderation result")
-    except Exception as exc:
-        raise HTTPException(503, "Moderation is temporarily unavailable") from exc
+    except Exception:
+        log.warning("Moderation provider unavailable; relying on local blocklist", exc_info=True)
+        return
     if not result["allowed"]:
         raise HTTPException(422, f"Message blocked by moderation: {result['reason'][:200]}")
 
@@ -180,15 +212,17 @@ async def write_summary(match_id, cycle, innings):
         if settings.llm_provider != "none":
             try:
                 raw = await complete(
-                    "Select three distinct highlights from the supplied list. Return only a JSON "
-                    "array containing the exact strings, copied without changes.",
-                    json.dumps(candidates),
+                    'Write exactly 3 concise cricket innings highlights using ONLY the facts in '
+                    'the supplied Match Fact Sheet JSON. Never invent numbers. Return JSON in the '
+                    'shape {"highlights": ["...", "...", "..."]}.',
+                    json.dumps(card),
+                    json_mode=True,
                 )
-                selected = json.loads(raw)
+                parsed = json.loads(strip_json_fence(raw))
+                selected = parsed.get("highlights") if isinstance(parsed, dict) else parsed
                 if (isinstance(selected, list) and len(selected) == 3
-                        and all(isinstance(s, str) and s in candidates for s in selected)
-                        and len(set(selected)) == 3):
-                    highlights = selected
+                        and all(isinstance(s, str) and s.strip() for s in selected)):
+                    highlights = [" ".join(s.split())[:220] for s in selected]
             except Exception:
                 log.warning("Summary provider failed", exc_info=True)
         db.add(InningsSummary(match_id=match_id, cycle=cycle, innings=innings, highlights=highlights))

@@ -50,6 +50,13 @@ def test_match_contract(client):
                        json=prediction).status_code == 409
     with client.websocket_connect("/ws?matchId=demo&since=0") as socket:
         assert socket.receive_json()["seq"] == 1
+    with client.websocket_connect(f"/ws?matchId=demo&since=0&token={fan['Authorization'].split()[1]}") as socket:
+        assert socket.receive_json()["seq"] == 1
+    from starlette.websockets import WebSocketDisconnect
+    with pytest.raises(WebSocketDisconnect) as exc_info:
+        with client.websocket_connect("/ws?matchId=demo&since=0&token=invalid-token") as socket:
+            socket.receive_json()
+    assert exc_info.value.code == 1008
     for _ in range(5):
         assert client.post("/api/matches/demo/simulate", headers=admin,
                            json={"runs_batter": 1}).status_code == 201
@@ -78,3 +85,4 @@ def test_match_contract(client):
     assert client.get("/api/matches/demo/overs?innings=2").json()["overs"] == []
     assert client.get("/api/matches/demo/overs?cycle=2").status_code == 404
     assert client.get("/api/matches/demo/overs?innings=3").status_code == 422
+    assert client.get("/api/matches/demo/summaries").json() == {"summaries": []}

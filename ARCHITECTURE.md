@@ -25,7 +25,7 @@ The simulator or an admin submits a delivery. The service locks the match row in
 
 Wides and no-balls add extras without advancing the legal-ball count. Byes and leg-byes advance the count. The scorecard tracks batting and bowling figures separately. Each delivery stores its scorecard snapshot so replay shows the score at that point.
 
-The demo completes the second innings before starting a new cycle on the next simulator tick. The new cycle opens with a 0/0 score and no deliveries, allowing first-over predictions before bowling resumes. Sequence numbers continue increasing across cycles. Predictions and summaries include the cycle so earlier rounds remain distinct. The cycles endpoint reconstructs results from stored scorecard snapshots.
+The demo completes the second innings before starting a new cycle after a configurable pause (`SIMULATOR_BREAK_SECONDS`, default 15s). The simulator sleeps `SIMULATOR_INTERVAL_SECONDS` (default 6s) *after* each tick completes so remote database latency never compresses delivery spacing, and renews the Redis leader lock during breaks. The new cycle opens with a 0/0 score and no deliveries, allowing first-over predictions before bowling resumes. Sequence numbers continue increasing across cycles. Predictions and summaries include the cycle so earlier rounds remain distinct. The cycles endpoint reconstructs results from stored scorecard snapshots.
 
 The simulator tracks both batting ends, dismissals and the next player in the batting order. Runs taken rotate the strike, and a completed over swaps the ends. The automatic wide or no-ball penalty does not rotate the strike. A run-out can dismiss either batter. Bowlers stay assigned throughout an over and cannot bowl consecutive overs or exceed their legal-ball quota. Five primary bowlers share the T20 overs, with backups available for manual injections and older logs.
 
@@ -37,21 +37,21 @@ Admin deliveries can omit player names to use the current lineup. Supplied names
 2. Read balls with \`seq > since\` in ascending order and send their stored snapshots.
 3. Consume queued events. Discard duplicate balls and fetch missing sequences if events arrive out of order.
 4. Send live events to each socket independently. A slow socket can time out without blocking other sockets.
-5. Poll the durable log after an idle interval to recover from missed Pub/Sub messages. Close an overflowing socket so it can reconnect and replay.
+5. Poll the durable log after an idle interval (15s with Redis Pub/Sub active, 3s in local single-process mode) to recover from missed Pub/Sub messages. Close an overflowing socket so it can reconnect and replay. Optional `?token=<jwt>` query parameters are validated when supplied.
 
-The client deduplicates by sequence, reconnects with exponential backoff and saves recent deliveries locally. Chat history, leaderboard and summaries are refreshed on reconnect. Pub/Sub itself does not retain non-ball events.
+The client hydrates recent deliveries in one HTTP batch on first load, deduplicates by sequence, reconnects with exponential backoff and saves recent deliveries locally (plus a production service worker for offline shell/scorecard fallback). Chat history, leaderboard and summaries are refreshed on reconnect. Pub/Sub itself does not retain non-ball events.
 
 ## Predictions and chat
 
 Prediction submission and delivery ingestion share the match lock. An over locks as soon as its first delivery is recorded, including a wide. The unique key covers user, match, cycle, innings and over. At the sixth legal delivery, the service awards 10 points for an exact bucket, 3 for an adjacent bucket and 0 otherwise. Predictions for unfinished or unplayed overs become void when the innings ends.
 
-Chat requires a valid user. A sliding window allows five attempts per ten seconds. Redis uses an atomic script for shared limits. A local blocklist runs before optional provider moderation. Rejected messages are not stored or broadcast.
+Chat requires a valid user. A sliding window allows five attempts per ten seconds. Redis uses an atomic script for shared limits. A local blocklist runs before optional provider moderation (which falls back to the local blocklist if the provider is transiently unavailable). Rejected messages are not stored or broadcast.
 
 ## Grounded assistance
 
 Fact sheets are computed from stored deliveries. Ask the Match can send the question and current fact sheets to a configured provider for interpretation. The provider returns a validated intent and optional player, innings, over or cycle. The server reads historical deliveries for the requested match and renders the answer from computed statistics. It supports comparisons between two cycles or innings and the highest innings score across up to five completed cycles. Explicit cycle requests are checked against the returned plan. Missing history and unsupported questions receive a refusal. Provider failures fall back to a limited local question matcher. The provider never calculates statistics.
 
-Commentary and innings highlights run in background tasks after the delivery is committed and published. When configured, a provider selects from verified wording. Invalid responses or provider failures use deterministic fallbacks. Background jobs are in-process and can be lost during a restart.
+Commentary and innings highlights run in background tasks after the delivery is committed and published. When configured, a provider writes one grounded commentary sentence from that ball's structured JSON or three concise highlights from the verified fact sheet. Invalid responses or provider failures use deterministic fallbacks. Background jobs are in-process and can be lost during a restart.
 
 ## Scaling and limits
 

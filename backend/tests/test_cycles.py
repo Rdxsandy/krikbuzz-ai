@@ -153,10 +153,12 @@ async def test_simulator_opens_next_cycle_before_bowling(events, monkeypatch):
             await ingest(db, "demo", Delivery())
         match = await db.get(Match, "demo")
         assert match.status == "completed"
-        await simulator.tick_demo()
+        delay = await simulator.tick_demo()
+        assert delay == simulator.settings.simulator_break_seconds
         await db.refresh(match)
         assert (match.cycle, match.last_seq, match.current_innings) == (2, 12, 1)
         assert (await current_card(db, match))["legal_balls"] == 0
-        await simulator.tick_demo()
+        delay = await simulator.tick_demo()
+        assert delay == simulator.settings.simulator_interval_seconds
         await db.refresh(match)
         assert (match.cycle, match.last_seq) == (2, 13)

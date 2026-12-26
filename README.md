@@ -55,7 +55,7 @@ npm install
 npm run dev
 ~~~
 
-Open [http://localhost:5173](http://localhost:5173). The simulator emits a delivery every three seconds by default. Set `SIMULATOR_ENABLED=false` in `.env` to stop automatic deliveries.
+Open [http://localhost:5173](http://localhost:5173). The simulator emits a delivery every six seconds by default with a 15-second pause at innings breaks and cycle resets. Tune `SIMULATOR_INTERVAL_SECONDS` and `SIMULATOR_BREAK_SECONDS` in `.env`, or set `SIMULATOR_ENABLED=false` to stop automatic deliveries.
 
 ## API quick reference
 
@@ -144,8 +144,8 @@ Restart the backend after changing `.env`. Ask the Match sends a request to the 
 
 Questions can refer to a cycle or innings, such as “Who won the previous cycle?”, “How many runs did Sharma score in cycle 1?” or “Compare scores in cycles 1 and 2”. The highest-score query supports the last one to five completed cycles. Historical figures come from this demo match's saved deliveries. Questions about future results, other matches or missing history receive a refusal.
 
-To enable provider-assisted moderation and selection of verified commentary and highlights, set `LLM_PROVIDER` to `gemini` or `groq` and supply the corresponding API key. Chat text is sent to the configured provider for moderation. Provider errors block chat submission until moderation is available. Commentary and summaries fall back to local wording.
+To enable provider-assisted moderation, vivid single-sentence commentary and 3-highlight innings summaries, set `LLM_PROVIDER` to `gemini` or `groq` and supply the corresponding API key. Chat text is sent to the configured provider for moderation (falling back to the local blocklist if the provider is unavailable). Commentary and summaries fall back to deterministic wording on error.
 
 ## Current scope
 
-The match center starts on the demo match. SQLite is intended for one local API process. Redis enables cross-instance event delivery and shared chat limits. Push notifications, installable offline PWA support and voice input remain bonus tasks after core verification. The browser stores the last scorecard and recent deliveries for offline viewing.
+The match center starts on the demo match. PostgreSQL (`DATABASE_BACKEND=url`) and MySQL are supported alongside SQLite for isolated tests. Redis enables cross-instance event delivery and shared chat limits. Offline PWA caching (`manifest.json` + `sw.js`) and Voice "Ask the Match" are included. Web Push wicket alerts remain optional and require VAPID keys and a subscriptions migration.

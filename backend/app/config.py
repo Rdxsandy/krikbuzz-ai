@@ -28,7 +28,8 @@ class Settings(BaseSettings):
     admin_seed_password: str = ""
     demo_match_id: str = "demo"
     simulator_enabled: bool = True
-    simulator_interval_seconds: float = 3.0
+    simulator_interval_seconds: float = 6.0
+    simulator_break_seconds: float = 15.0
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
     llm_provider: str = "none"
     ask_match_provider: str = ""
@@ -69,6 +70,8 @@ class Settings(BaseSettings):
             raise ValueError("Set both admin seed credentials or neither")
         if self.simulator_interval_seconds <= 0:
             raise ValueError("Simulator interval must be positive")
+        if self.simulator_break_seconds < 0:
+            raise ValueError("Simulator break must be non-negative")
         return self
 
 

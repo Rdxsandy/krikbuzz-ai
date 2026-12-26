@@ -27,14 +27,24 @@ def lock_key():
     return f"simulator:lock:{settings.demo_match_id}"
 
 
+def lock_ttl():
+    return max(15, int(settings.simulator_interval_seconds * 3 + 5))
+
+
 async def leader():
     if not bus.redis:
         return True
     key = lock_key()
-    ttl = max(10, int(settings.simulator_interval_seconds * 3 + 1))
+    ttl = lock_ttl()
     if await bus.redis.set(key, OWNER, nx=True, ex=ttl):
         return True
     return bool(await bus.redis.eval(RENEW, 1, key, OWNER, ttl))
+
+
+async def renew_lock():
+    if not bus.redis:
+        return True
+    return bool(await bus.redis.eval(RENEW, 1, lock_key(), OWNER, lock_ttl()))
 
 
 async def release_lock():
@@ -52,28 +62,46 @@ async def tick_demo():
         if match.status == "completed":
             # Leave the new cycle open before its first delivery.
             await begin_next_cycle(db, settings.demo_match_id)
-        else:
-            await ingest(db, settings.demo_match_id)
+            return settings.simulator_break_seconds
+        prev_innings = match.current_innings
+        await ingest(db, settings.demo_match_id)
+        updated = await get_match(db, settings.demo_match_id)
+        if updated.status == "completed" or updated.current_innings != prev_innings:
+            return settings.simulator_break_seconds
+        return settings.simulator_interval_seconds
+
+
+async def sleep_with_lock(seconds: float):
+    remaining = max(0.0, seconds)
+    step = max(1.0, min(settings.simulator_interval_seconds, 5.0))
+    while remaining > 0:
+        chunk = min(remaining, step)
+        await asyncio.sleep(chunk)
+        remaining -= chunk
+        if remaining > 0:
+            try:
+                if not await renew_lock():
+                    return
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                log.warning("Failed to renew simulator lock during pause")
 
 
 async def run_simulator():
-    loop = asyncio.get_running_loop()
-    interval = settings.simulator_interval_seconds
-    deadline = loop.time()
     try:
         while True:
+            delay = settings.simulator_interval_seconds
             try:
                 if await leader():
-                    await tick_demo()
+                    result = await tick_demo()
+                    if isinstance(result, (int, float)) and result >= 0:
+                        delay = result
             except asyncio.CancelledError:
                 raise
             except Exception:
                 log.exception("Simulator tick failed")
-            deadline += interval
-            now = loop.time()
-            if deadline <= now:
-                # Skip missed slots so a slow tick never causes a burst of deliveries.
-                deadline += (int((now - deadline) // interval) + 1) * interval
-            await asyncio.sleep(max(0, deadline - loop.time()))
+            # Sleep after the tick completes so remote DB/Redis latency never compresses gaps.
+            await sleep_with_lock(delay)
     finally:
         await release_lock()

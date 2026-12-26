@@ -13,7 +13,9 @@ export async function request(path, { token, body, method = body ? 'POST' : 'GET
   const data = await response.json()
   if (!response.ok) {
     const message = typeof data.detail === 'string' ? data.detail : 'Please check your input.'
-    throw new Error(message)
+    const error = new Error(message)
+    error.status = response.status
+    throw error
   }
   return data
 }

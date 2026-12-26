@@ -28,9 +28,11 @@ async def stream_match(socket: WebSocket, match_id: str, since: int):
 
     async def sender():
         await catch_up()
+        # With Redis Pub/Sub active, use a relaxed safety-net poll interval to avoid hammering Postgres.
+        idle_timeout = 15 if bus.redis else 3
         while True:
             try:
-                event = await asyncio.wait_for(queue.get(), timeout=3)
+                event = await asyncio.wait_for(queue.get(), timeout=idle_timeout)
             except asyncio.TimeoutError:
                 # Pub/Sub is ephemeral. Poll the durable log to recover missed events.
                 await catch_up()

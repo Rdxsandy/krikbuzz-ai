@@ -7,7 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.deps import admin_user, current_user
 from app.core.rate_limit import allow_chat
-from app.core.security import access_token, hash_password, verify_password
+from app.core.security import access_token, decode_token, hash_password, verify_password
 from app.database import get_db
 from app.models import ChatMessage, InningsSummary, Match, Prediction, User, timestamp
 from app.schemas import AskInput, ChatInput, Delivery, Login, Predict, Signup
@@ -252,7 +252,15 @@ async def summaries(match_id: str, db: AsyncSession = Depends(get_db)):
 
 
 @socket_router.websocket("/ws")
-async def websocket(socket: WebSocket, matchId: str = "demo", since: int = Query(0, ge=0)):
+async def websocket(
+    socket: WebSocket,
+    matchId: str = "demo",
+    since: int = Query(0, ge=0),
+    token: str | None = None,
+):
+    if token is not None and not decode_token(token):
+        await socket.close(code=1008)
+        return
     async with get_session() as db:
         match = await db.get(Match, matchId)
         valid = match is not None and since <= match.last_seq

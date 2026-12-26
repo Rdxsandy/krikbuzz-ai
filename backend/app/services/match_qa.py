@@ -116,14 +116,14 @@ def local_plan(question, current_cycle=1, status="live", team_a="", team_b=""):
     if player and len(player[1]) <= 100:
         return AnswerPlan(intent="bowling", player=player[1], cycle=cycle, innings=innings)
     patterns = {
-        "score": r"(what (?:is|was) (the )?(current )?score|current score|score|scores)",
+        "score": r"(what (?:is|was) (the )?(current )?score|current score|score|scores|total runs)",
         "run_rate": r"(what (?:is|was) (the )?(current )?run rate|current run rate|run rate|crr|run rates)",
-        "top_scorer": r"(who (?:is|was) (the )?(top|highest) scorer|top scorer|highest scorer)",
-        "top_wickets": r"(who has (the )?most wickets|top wicket taker|best bowler)",
-        "target": r"(what is (the )?target|target)",
-        "highest_over": r"(which over was (the )?(highest scoring|most expensive)|highest scoring over)",
-        "extras": r"(how many extras|total extras|extras)",
-        "recent": r"(last six balls|last 6 balls|recent deliveries)",
+        "top_scorer": r"(who (?:is|was) (the )?(top|highest) scorer|top scorer|highest scorer|leading run scorer)",
+        "top_wickets": r"(who (?:is|was|has) (the )?(most wickets|top wicket[- ]taker|highest wicket[- ]taker|best bowler)|top wicket[- ]taker|best bowler|most wickets)",
+        "target": r"(what is (the )?target|target|runs to win)",
+        "highest_over": r"(which over was (the )?(highest scoring|most expensive)|highest scoring over|most expensive over)",
+        "extras": r"(how many extras|total extras|extras|extras breakdown)",
+        "recent": r"(last six balls|last 6 balls|recent deliveries|recent balls)",
     }
     for intent, pattern in patterns.items():
         if re.fullmatch(pattern, q):
