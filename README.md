@@ -12,10 +12,17 @@ The implementation follows the supplied *Krikbuzz Live — Scalable Architecture
 
 > Note on incognito / cold start: The Render backend runs on the free tier (`plan: free` in `render.yaml`) and sleeps after inactivity. The first request after an idle period can take ~30–60 seconds to wake up; the React client displays a reconnecting banner with cached state (if previously loaded) and automatically connects once `/api/matches/demo` and `/ws` become reachable.
 
+## Architecture diagram
+
+![Krikbuzz Live — Scalable System Architecture](docs/architecture-diagram.png)
+
+See [ARCHITECTURE.md](ARCHITECTURE.md) for the replay algorithm, data guarantees, and 100k concurrent fan scaling notes.
+
 ## Project layout
 
 - `backend/` contains the FastAPI application, Alembic migrations, migration scripts and pytest suite.
 - `frontend/` contains the React 18, Vite, Tailwind CSS, PWA and voice-enabled match center.
+- `docs/` contains the architecture diagram embedded above.
 - [.env.example](.env.example) lists the shared local configuration keys.
 - [.env.production.example](.env.production.example) lists the production configuration keys (secrets live in the hosting provider, never in git).
 
